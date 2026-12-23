@@ -1,0 +1,14 @@
+*.exe
+*.dll
+*.pck
+*.zip
+.env*
+Profile*/
+Профиль/
+*.log
+*.pdb
+*.key
+*.pem
+*.dmp
+*.bak
+*.tmp
