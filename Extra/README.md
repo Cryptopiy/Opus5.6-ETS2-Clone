@@ -1,5 +1,7 @@
 # Nordspur · Extra
 
+[Исходники / Source](Source/) · [Godot 4.5.1](Source/project.godot) · [Как собрать / How to build](../SOURCES.md)
+
 [← Все игры / All games](../README.md) · **[Скачать / Download · 444 MB](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/download/v1.0/Extra-Nordspur-Win64.exe)** · [Управление / Controls](GUIDE.md)
 
 ![Nordspur · Extra](screenshot.jpg)

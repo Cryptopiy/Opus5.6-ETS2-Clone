@@ -1,0 +1,110 @@
+"""Parametric high pastures. Coordinates in road station and metres to the left.
+One shared survey for the field shader, cut lines, tree clearance, barns and lanes."""
+import numpy as np
+from pathlib import Path
+import cv2 as cv
+from PIL import Image
+from scipy.interpolate import PchipInterpolator
+from prepare import mipmap
+cv.setNumThreads(3)
+rng=np.random.default_rng(12892)
+root=Path("Source")
+# Stations and uphill offsets of the two worn tracks.
+route=np.array([(766,606),(833,536),(906,485),(984,483),(1132,534),(1221,542),(1345,505),
+ (1424,496),(1574,514),(1637,543),(1669,558),(1800,544),(1890,497),(2020,484),
+ (2074,496),(2200,554),(2327,543),(2425,520),(2535,526),(2571,508),(2658,421),(2734,420)])
+switchback=np.array([(1335,507),(1407,554),(1464,604),(1526,638),(1660,691),(1785,682),
+ (1823,661),(1913,636),(1994,624),(2117,591),(2200,554)])
+# station, lateral centre of court, plateau height and arrangement
+farms=[(982,506,123.5,2),(1100,550,146.8,0),(1152,555,151.6,3),(1278,545,157.7,1),
+ (1433,518,147.2,0),(1511,536,151.6,3),(1574,540,161.4,1),(1620,522,153.4,2),
+ (1728,578,184.8,3),(1821,556,186.5,0),(1886,522,178.1,1),(1968,501,174.8,0),
+ (2041,512,170.1,1),(2091,523,171.6,3),(2151,556,171.4,2),
+ (1551,668,210.7,1),(1693,718,230.1,0),(1761,716,233.3,1),(1882,668,226.3,2),
+ (1941,650,209.8,0),(2002,648,200.3,1),(2143,605,190,2),(2319,576,170.3,0),(2480,551,144.5,1)]
+start,low=720,284
+width,height=4096,1536
+S=(np.arange(width,dtype=np.float32)+.5)[None,:]*.5+start
+D=(np.arange(height,dtype=np.float32)+.5)[:,None]*.5+low
+def noise(n):
+ p=rng.normal(size=(int(height*.5/n)+1,int(width*.5/n)+1)).astype(np.float32)
+ return cv.resize(p,(width,height),interpolation=cv.INTER_CUBIC)
+def clip(a):return a.clip(0,1)
+def band(a,b,t):
+ k=clip((t-a)/(b-a))
+ return k*k*(3-2*k)
+broad=noise(91)
+fine=noise(11)
+disturb=noise(31)+.17*noise(4)
+def trace(nodes,x):
+ f=PchipInterpolator(nodes[:,0],nodes[:,1])
+ return f(x.clip(nodes[0,0],nodes[-1,0])).astype(np.float32)
+def cut(nodes):
+ target=trace(nodes,S)
+ mask=band(nodes[0,0]-25,nodes[0,0]+4,S)*band(nodes[-1,0]+25,nodes[-1,0]-4,S)
+ return (D-target),target,mask
+r1,l1,b1=cut(route)
+r2,l2,b2=cut(switchback)
+def path(delta,ends):
+ k=abs(delta+.118*fine+.429*disturb)
+ return ends*band(2.55,1.24,k)*(.51+.49*band(.23,.94,k))
+roads=np.maximum(path(r1,b1),path(r2,b2))
+# Break up the cover into separate land parcels that follow the contours.
+west=417+27*np.cos(S*.017)+17*np.sin(.043*S)+34*band(1380,940,S)
+east=715+66*np.sin(S*.009)+31*np.cos(.017*S)+49*band(1390,1540,S)*band(2220,1980,S)
+dirt=np.minimum((D-west),(east-D))+16*broad+7*disturb+2*fine
+extent=band(-13,6,dirt)*band(786,971,S+29*disturb)*band(2700,2480,S+18*disturb)
+edge=7*disturb+19*broad+9*np.sin(.026*D+.005*S)
+base=S+edge
+k=np.zeros_like(base)
+hedge=np.zeros_like(base)
+for i,x in enumerate([945,1040,1192,1384,1534,1668,1752,1873,2025,2120,2254,2324,2473,2605]):
+ split=base-x+np.sin(.017*D+.42*i)*18+(D-600)*np.sin(i*2.7)*.21
+ k+=band(-2.9,2.4,split)
+ hedge=np.maximum(hedge,band(12,1,abs(split))*(.96 if i%4==0 else .44))
+extent*=1.0-hedge
+extent=np.maximum(extent,np.maximum(b1*band(58,18,abs(r1)),b2*band(51,19,abs(r2))))
+mown=band(-.19,1.15,.66+.53*np.cos(k*11.87))
+summer=.57+.394*np.cos(k*7.2)
+season=mown*band(-3,4,-r1+2*disturb)+summer*band(-3,4,r1+1.6*disturb)
+season=season*(1-.82*b2*band(-4,4,r2))+.58*(1-summer)*b2*band(-4,4,r2)
+swath=(D+.014*(S-1500)+17*np.sin(S*.014+D*.007)+7.1*broad+.625*disturb)
+stripe=np.cos(.86*swath)*.69+.31*np.cos(swath*1.72)
+net=band(.17,.61,season)
+lawn=(.126+.648*season+(.031+.093*net)*stripe+.046*broad+.039*fine)*(.82+.18*band(4,17,abs(r1)))
+lawn-=.062*net*band(.76,.97,np.cos(swath*.86+1.75))
+# Short farm lanes and clearings
+for s,d,h,n in farms:
+ x=int(2*(s-start));y=int(2*(d-low))
+ a=np.s_[max(y-132,0):y+132,max(0,x-125):x+125]
+ xx=S[:,a[1]]-s
+ yy=D[a[0],:]-d
+ distance=np.hypot(xx*.94,yy*1.19)
+ extent[a]=np.maximum(extent[a],band(46,27,distance+2*fine[a]))
+ courtyard=band(10.3,6.6,abs(yy)+.52*fine[a])*band(24,16,abs(xx))*.74
+ lane=l1 if abs(l1[0,x]-d)<abs(l2[0,x]-d) else l2
+ cross=lane[:,a[1]]-d
+ link=band(3.1,1.28,abs(xx+yy*.23+.4*fine[a]))*band(-2,1.2,yy*np.sign(cross))*band(1.7,-1,(yy-cross)*np.sign(cross))
+ roads[a]=np.maximum(roads[a],np.maximum(courtyard,link))
+ lawn[a]*=1-.57*band(38,17,distance)
+taper=band(740,780,S)*band(2752,2718,S)*band(324,365,D)*band(852,782,D)
+extent*=taper;roads*=taper
+image=np.uint8(np.stack([clip(extent),clip(lawn),clip(roads)],axis=-1)*255+.5)
+out=root/'Textures'/'paddock.png'
+Image.fromarray(image).save(out);mipmap(out,True)
+mask=cv.resize(image,(512,192),interpolation=cv.INTER_AREA)
+with open(root/'Textures'/'paddock.dat','wb') as f:
+ mask.tofile(f)
+ tracks=np.stack([trace(nodes,np.arange(720,2768)) for nodes in (route,switchback)],axis=0)
+ tracks.astype('<f4').tofile(f)
+generated=root/'World'/'Almanac.cs'
+generated.write_text("""// Generated by Tools/alm.py. Distances are relative to the centre of the carriageway.
+namespace Kammweg;
+public static partial class Alp
+{
+    internal record struct Farm(int Chain,float D,float Base,int Arrangement);
+    internal static readonly Farm[] Homesteads=[
+"""+',\n'.join('        new(%d,%d,%.2ff,%d)'%g for g in farms)+"""];
+}
+""",encoding="utf-8")
+print("High meadow",image.shape,len(farms),"courts")

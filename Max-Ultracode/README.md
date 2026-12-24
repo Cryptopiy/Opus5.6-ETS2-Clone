@@ -1,5 +1,7 @@
 # Kammweg · Max + Ultracode
 
+[Исходники / Source](Source/) · [Godot 4.8 .NET / C#](Source/project.godot) · [Как собрать / How to build](../SOURCES.md)
+
 [← Все игры / All games](../README.md) · **[Скачать / Download · 1153 MB](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/download/v1.0/Max-Ultracode-Kammweg-Win64.exe)** · [Управление / Controls](GUIDE.md)
 
 ![Kammweg · Max + Ultracode](screenshot.jpg)

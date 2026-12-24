@@ -1,0 +1,3 @@
+node-gles-webgl2 0.5.2, Apache-2.0
+Modified for the public build by Cryptopiy. The absolute build path in a diagnostic string for binding/utils.h was replaced with a relative path. The library code is unchanged.
+В публичной копии Cryptopiy заменил абсолютный путь в диагностической строке для binding/utils.h на относительный. Программный код библиотеки не менялся.

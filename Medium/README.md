@@ -1,5 +1,7 @@
 # Nordline · Medium
 
+[Исходники / Source](Source/) · [Electron 35 / Three.js](Source/package.json) · [Как собрать / How to build](../SOURCES.md)
+
 [← Все игры / All games](../README.md) · **[Скачать / Download · 224 MB](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/download/v1.0/Medium-Nordline-Win64.exe)** · [Управление / Controls](GUIDE.md)
 
 ![Nordline · Medium](screenshot.jpg)

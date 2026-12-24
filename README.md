@@ -1,5 +1,7 @@
 # Euro Truck Simulator 2 · Claude Opus 5.6
 
+**[Исходники и сборка / Source and build instructions](SOURCES.md)**
+
 **Шесть самостоятельных игр о дальнобойщиках для Windows x64**<br>
 **Six standalone trucking games for Windows x64**
 
@@ -27,7 +29,7 @@ Click an **EXE** in the table. For the game featured at the end of the video, ch
 4. Удерживайте **W** для разгона. **A** и **D** поворачивают, **S** тормозит. Для автопилота используйте клавишу из последнего столбца. Название режима ведёт в папку с подробным управлением.
 5. Чтобы вернуться к игре, откройте тот же EXE. Игровые файлы лежат в `%LOCALAPPDATA%\Cryptopiy\ETS2` в отдельной папке каждого режима.
 
-**Если скачали ZIP через Code.** Внутри лежат инструкции и ссылки на загрузку. Откройте папку режима и файл **Download.url**. Также можно воспользоваться таблицей выше. Названия двух игр Nordspur совпадают, но версии Extra и Max различаются движком и игровой реализацией.
+**Если скачали ZIP через Code.** Внутри лежат исходники, инструкции и ссылки на готовые игры. Откройте папку режима и файл **Download.url**. Также можно воспользоваться таблицей выше. Названия двух игр Nordspur совпадают, но версии Extra и Max различаются движком и игровой реализацией.
 
 Если игра не открывается, проверьте свободное место и драйвер видеокарты. High и Extra требуют Vulkan. Сборки без цифровой подписи. Используйте файлы из [официального релиза](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/tag/v1.0) и сверяйте [SHA-256](SHA256SUMS.txt). Отключать защиту Windows не требуется.
 
@@ -41,7 +43,7 @@ Click an **EXE** in the table. For the game featured at the end of the video, ch
 4. Hold **W** to accelerate. Steer with **A** and **D**, brake with **S**. Use the last column for autopilot. Click an effort name for the English controls and translations of the Russian menus.
 5. Run the same EXE to play again. Game files are kept in a separate folder per effort under `%LOCALAPPDATA%\Cryptopiy\ETS2`.
 
-**If you used Code → Download ZIP**, open the effort folder and double-click **Download.url** to get that game's EXE. The repository ZIP includes instructions and download links. Extra and Max share the name Nordspur but use different engines and gameplay implementations.
+**If you used Code → Download ZIP**, open the effort folder and double-click **Download.url** to get that game's EXE. The repository ZIP includes editable projects, instructions and links to the builds. Extra and Max share the name Nordspur but use different engines and gameplay implementations.
 
 If a game does not open, check free disk space and update your graphics driver. High and Extra require Vulkan support. The builds are unsigned. Use the [official release](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/tag/v1.0) and compare [SHA-256 checksums](SHA256SUMS.txt). Keep Windows security enabled.
 

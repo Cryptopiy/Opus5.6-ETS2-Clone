@@ -1,5 +1,7 @@
 # Nordspur · Max
 
+[Исходники / Source](Source/) · [Node.js 24 / Three.js / C++](Source/package.json) · [Как собрать / How to build](../SOURCES.md)
+
 [← Все игры / All games](../README.md) · **[Скачать / Download · 206 MB](https://github.com/Cryptopiy/Opus5.6-ETS2-Clone/releases/download/v1.0/Max-Nordspur-Win64.exe)** · [Управление / Controls](GUIDE.md)
 
 ![Nordspur · Max](screenshot.jpg)
