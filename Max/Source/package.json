@@ -1,0 +1,22 @@
+{
+  "name": "nordspur",
+  "version": "1.0.0",
+  "description": "Nordspur / European truck driving game for Windows x64",
+  "private": true,
+  "main": "src/game.js",
+  "scripts": {
+    "test": "node ../tests/verify.cjs all",
+    "build": "powershell -NoProfile -File build-claude.ps1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "type": "commonjs",
+  "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "esbuild": "^0.28.2",
+    "node-gles-webgl2": "^0.5.2",
+    "playwright-core": "^1.66.1",
+    "three": "^0.175.0"
+  }
+}
