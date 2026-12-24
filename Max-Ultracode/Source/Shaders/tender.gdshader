@@ -1,0 +1,58 @@
+shader_type spatial;
+render_mode specular_schlick_ggx,diffuse_burley;
+global uniform vec4 km_weather;
+uniform sampler2D skin:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D mask:repeat_enable,filter_linear_mipmap;
+uniform sampler2D oxide:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D nr:repeat_enable,filter_linear_mipmap;
+uniform sampler2D film:repeat_enable,filter_linear_mipmap;
+varying vec3 rest;
+varying vec3 axis;
+varying float waterline;
+void vertex(){
+    rest=VERTEX;
+    axis=NORMAL;
+    waterline=(MODEL_MATRIX*vec4(VERTEX,1.)).y;
+}
+void fragment(){
+    vec3 n=normalize(abs(axis));
+    vec3 weights=n*n*n*n;
+    weights/=dot(weights,vec3(1.));
+    vec2 side=vec2(rest.z,-rest.y),end=vec2(rest.x,-rest.y);
+    vec2 p=vec2(rest.z+.47*rest.x,-rest.y-.09*rest.x);
+    vec3 rain=texture(film,p*1.521).rgb;
+    vec3 noise=texture(mask,p*.375).rgb;
+    vec3 breeze=texture(mask,p*vec2(1.79,.154)).rgb;
+    vec3 grime=texture(oxide,p*.41).rgb;
+    vec2 st=(noise.rg-.5)*.064;
+    vec3 primary=texture(skin,side*.267+st).rgb;
+    vec3 flank=texture(skin,end*.267+st).rgb;
+    vec3 c=primary*weights.x+texture(skin,rest.xz*.267).rgb*weights.y+flank*weights.z;
+    vec3 bump=texture(nr,p*.643).rgb;
+    float dry=clamp(.369+breeze.r*.376+noise.r*.531,.47,1.28);
+    float seam=abs(fract(rest.y*.891+.054)-.5);
+    float wide=clamp(.66*fwidth(rest.y),.004,.112);
+    float joint=1.-smoothstep(.006-wide,.006+wide,seam);
+    float running=smoothstep(.494,.729,breeze.b*.661+.476*breeze.r+.296*(noise.g-.5));
+    float abrasion=smoothstep(.667,.851,noise.b+.494*(bump.g-.51));
+    float wear=clamp(.61*running+.341*abrasion+joint*running,.0,.87);
+    vec3 grey=pow(COLOR.rgb,vec3(2.2));
+    vec3 metal=mix(c*1.767,grey,.219)*(.761+.451*dry);
+    float lime=.278+.065*noise.g+.047*breeze.r+.074*(bump.r-.5);
+    float scum=1.-smoothstep(.004,.163,abs(rest.y-lime));
+    float low=1.-smoothstep(.231,1.63+noise.g*.681,rest.y);
+    float below_lip=1.-smoothstep(.03,.35,abs(rest.y-3.156));
+    float oxidized=(.342+noise.b)*(.352+1.056*low+.48*below_lip);
+    oxidized+=.114*smoothstep(.473,.729,breeze.g);
+    float stain=clamp(wear*oxidized+.687*scum,.0,.981);
+    metal=mix(metal,grime*vec3(1.082,.681,.401)+vec3(.04,.023,.009),stain);
+    metal*=.889+noise.b*.417;
+    metal=mix(metal,vec3(.094,.026,.014)*dry,(1.-smoothstep(.012,.148,rest.y))*1.);
+    float wet=max(km_weather.x,1.-smoothstep(.07,.653,waterline));
+    ALBEDO=metal*(1.-joint*.28)*(.93-.19*wet);
+    NORMAL=normalize(NORMAL+vec3((bump.rg-.5)*.163+(rain.rg-.5)*rain.b*wet*.372,0.));
+    METALLIC=.273*(1.-.7*stain);
+    SPECULAR=.419+wet*.123;
+    ROUGHNESS=clamp(.512+.287*stain+.126*noise.b-.279*wet,.174,.92);
+    AO=.941-.194*stain;
+}

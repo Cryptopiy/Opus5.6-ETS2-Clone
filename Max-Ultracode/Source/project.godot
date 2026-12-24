@@ -1,0 +1,108 @@
+; Kammweg 3D
+config_version=5
+
+[application]
+config/name="Kammweg"
+config/description="Дальние рейсы"
+config/version="2.0.0"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.8", "C#", "Forward Plus")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Kammweg_Persistent_6320"
+boot_splash/show_image=false
+boot_splash/bg_color=Color(0.039, 0.063, 0.086, 1)
+run/max_fps=90
+
+[display]
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/size/resizable=true
+window/size/borderless=false
+window/vsync/vsync_mode=1
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[dotnet]
+project/assembly_name="Kammweg"
+project/solution_directory="res://"
+
+[rendering]
+renderer/rendering_method="forward_plus"
+rendering_device/pipeline_cache/enable=false
+shader_compiler/shader_cache/strip_debug.release=false
+renderer/rendering_method.mobile="mobile"
+textures/default_filters/anisotropic_filtering_level=4
+reflections/reflection_atlas/reflection_count=2
+textures/decals/filter=5
+anti_aliasing/quality/use_taa=true
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/positional_shadow/soft_shadow_filter_quality=2
+environment/defaults/default_clear_color=Color(0.08, 0.116, 0.15, 1)
+environment/ssao/quality=2
+environment/ssil/quality=2
+occlusion_culling/use_occlusion_culling=false
+
+[physics]
+common/physics_ticks_per_second=60
+
+[threading]
+worker_pool/max_threads=5
+worker_pool/low_priority_thread_ratio=0.78
+
+[shader_globals]
+
+km_lens={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+km_time={
+"type": "float",
+"value": 12.75
+}
+
+km_tractor={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_semi={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_axle={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_lamps={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_front={
+"type": "vec4",
+"value": Vector4(0, 0, -1, 0)
+}
+
+km_weather={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_gale={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_gale2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_motion={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+km_haze={
+"type": "vec4",
+"value": Vector4(0.55, 0.65, 0.82, 0.00016)
+}
+km_sun={
+"type": "vec4",
+"value": Vector4(0.5, 0.75, 0.25, 1)
+}

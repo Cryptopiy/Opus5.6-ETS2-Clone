@@ -1,0 +1,54 @@
+shader_type spatial;
+render_mode diffuse_burley;
+global uniform vec4 km_weather;
+uniform sampler2D brick:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D form:source_color,repeat_enable,filter_linear_mipmap;
+uniform sampler2D limescale:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D noise_tex:repeat_enable,filter_linear_mipmap;
+uniform sampler2D nicks:repeat_enable,filter_linear_mipmap;
+varying vec3 world_p;
+varying vec3 face;
+varying float height;
+void vertex(){
+    world_p=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+    face=MODEL_NORMAL_MATRIX*NORMAL;
+    height=VERTEX.y;
+}
+void fragment(){
+    vec3 n=normalize(face);
+    vec2 grid=vec2(dot(world_p.xz,vec2(.771,-.947)),world_p.y);
+    vec3 noise=texture(noise_tex,grid*vec2(.17,.13)).rgb;
+    vec3 cranny=texture(noise_tex,grid*vec2(.85,.48)).rgb;
+    vec3 coarse=texture(noise_tex,grid*vec2(.37,.08)).rgb;
+    float foot=1.-smoothstep(.31,1.243,height+(noise.g-.52)*.64);
+    float wet=km_weather.x;
+    float wash=smoothstep(.639,.817,noise.g*.46+cranny.g*.36+coarse.g*.23+.151*foot);
+    vec2 uv=UV+.00193*(cranny.rg-.5);
+    vec3 clay=texture(brick,uv,-.37).rgb;
+    vec3 stones=texture(form,uv*3.47).rgb;
+    vec3 bloom=texture(limescale,uv*.47).rgb;
+    vec3 wear=texture(nicks,uv*2.7).rgb;
+    float brick_tone=dot(clay,vec3(.454,.43,.116));
+    float exposure=clamp(.646+.543*coarse.r+.417*cranny.b,.68,1.48);
+    vec3 chalk=mix(clay,vec3(brick_tone)*vec3(1.,.96,.901),.226);
+    chalk=mix(chalk,bloom,.53*wash);
+    float humidity=smoothstep(.533,.751,cranny.r*.61+.37*noise.b+.214*foot);
+    chalk*=vec3(1.,.942,.884)*exposure*(1.-.291*wet);
+    chalk=mix(chalk,vec3(.029,.032,.012)+.113*stones,.515*humidity*(.31+.689*foot));
+    float splatter=foot*(.72+.18*wet);
+    vec3 tint=pow(COLOR.rgb,vec3(2.2));
+    ALBEDO=chalk*tint*(1.-.32*splatter);
+    float dye=clamp((clay.r-clay.b)*2.22,.0,1.);
+    float ridge=dye*(.54+.33*cranny.r)+brick_tone*.371+.108*stones.r;
+    vec3 du=dFdx(VERTEX),dv=dFdy(VERTEX);
+    vec3 a=cross(dv,NORMAL),b=cross(NORMAL,du);
+    float det=dot(a,du);
+    vec3 slope=(dFdx(ridge)*a+dFdy(ridge)*b)*sign(det)/max(abs(det),1e-8);
+    vec3 detail=TANGENT*(wear.r-.5)+BINORMAL*(wear.g-.5);
+    float close=1.-smoothstep(8.,61.,length(VERTEX));
+    NORMAL=normalize(NORMAL-clamp(slope*.022,vec3(-.571),vec3(.571))*close+.64*detail);
+    ROUGHNESS=clamp(.571+.367*wear.b-.228*wet+.063*humidity,.31,.98);
+    SPECULAR=.24+.17*wet;
+    AO=(.713+.284*smoothstep(.053,.62,ridge))*(1.-.31*foot);
+    AO_LIGHT_AFFECT=.51;
+}

@@ -1,0 +1,50 @@
+shader_type spatial;
+render_mode cull_disabled,unshaded,world_vertex_coords,depth_draw_never,shadows_disabled;
+global uniform vec4 km_motion;
+global uniform vec4 km_weather;
+global uniform vec4 km_sun;
+uniform sampler2D flecks:repeat_enable,filter_linear_mipmap;
+uniform sampler2D scene_z:hint_depth_texture,filter_nearest,repeat_disable;
+varying float life;
+varying float seed;
+varying float bright;
+varying float scale;
+void vertex(){
+    float t=km_motion.x;
+    float id=UV2.x;
+    float f=fract(id+.277*t+.061*UV2.y*t);
+    float v=f*(1.17-.17*f);
+    vec3 u=normalize(MODEL_MATRIX[0].xyz);
+    vec3 w=normalize(MODEL_MATRIX[2].xyz);
+    float k=fract(73.49*id);
+    float side=sign(k-.5);
+    float wind=sin(id*32.+f*4.)+.47*sin(id*55.);
+    float spread=1.13+f*(.65+wind*1.11);
+    float h=.38+f*(1.44+1.23*k);
+    float radius=.477+v*(1.921+1.337*UV2.y);
+    vec3 p=MODEL_MATRIX[3].xyz+u*spread*side+w*(.77+v*12.69);
+    p.y+=h;
+    p.x+=km_motion.y*v*4.5;
+    p+=(INV_VIEW_MATRIX[0].xyz*(UV.x-.5)+INV_VIEW_MATRIX[1].xyz*(UV.y-.5))*radius*2.35;
+    VERTEX=p;
+    life=smoothstep(.0,.172,f)*(1.-smoothstep(.15,.992,f));
+    seed=id;
+    scale=radius;
+    bright=pow(clamp(dot(normalize(p-INV_VIEW_MATRIX[3].xyz),km_sun.xyz),0.,1.),5.);
+}
+void fragment(){
+    vec2 shift=UV-.5;
+    vec2 offset=vec2(seed*1.23,-.047*km_motion.x);
+    vec3 noise=texture(flecks,UV*.571+offset).rgb;
+    float fine=texture(flecks,UV*1.29-offset*.79).b;
+    float density=clamp(.19+.76*noise.r+.342*fine,0.,1.21);
+    float feather=max(0.,1.-length(shift)*2.+.246*(noise.g-.57));
+    float bed=textureLod(scene_z,SCREEN_UV,0.).x;
+    vec4 floor_z=INV_PROJECTION_MATRIX*vec4(SCREEN_UV*2.-1.,bed,1.);
+    float gap=-floor_z.z/max(floor_z.w,1e-5)+VERTEX.z;
+    float contact=smoothstep(0.,.528*scale,gap);
+    float moisture=smoothstep(0.,.458,km_weather.x+km_weather.y+km_weather.w);
+    vec3 sun=vec3(.39,.297,.202)*(.312+.62*km_sun.w)+bright*vec3(.64,.42,.18);
+    ALBEDO=sun*mix(1.,.165,km_weather.z);
+    ALPHA=life*density*feather*feather*contact*(1.-moisture)*.257;
+}

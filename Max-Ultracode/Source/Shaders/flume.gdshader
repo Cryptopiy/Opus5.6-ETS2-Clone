@@ -1,0 +1,56 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley;
+uniform sampler2D noise_tex : repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D foam_tex : repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D rapid_tex : repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D bottom_tex : source_color,repeat_enable,filter_linear_mipmap;
+global uniform vec4 km_motion;
+global uniform vec4 km_weather;
+varying vec3 world_p;
+varying vec3 tangent;
+void vertex(){
+    world_p=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+    tangent=vec3(UV2.x,0.,UV2.y);
+    float t=km_motion.x;
+    float swirl=sin(UV.y*2.7-t*7.9+UV.x*1.63)+.5*sin(5.1*UV.y-t*9.57-UV.x*.79);
+    vec4 ripple=textureLod(rapid_tex,(UV-vec2(0.,2.11*t))*.057,1.);
+    VERTEX.y+=COLOR.a*(.092*swirl+(ripple.z-.5)*.51)*(.27+COLOR.r*1.15+COLOR.g*.52);
+}
+void fragment(){
+    vec3 n=normalize(NORMAL);
+    vec3 u=normalize(mat3(VIEW_MATRIX)*tangent);
+    vec3 v=cross(u,n);
+    float river=COLOR.a;
+    vec2 p=UV;
+    float t=km_motion.x;
+    vec2 flow=vec2(0.,2.82)*river+vec2(.064,.41);
+    vec3 slow=texture(noise_tex,(p-flow*t*.57)/10.21).rgb;
+    vec2 swell=p*.217-flow*t*.217+.135*(slow.gb-.5);
+    vec4 billows=texture(foam_tex,swell);
+    vec4 tiny=texture(foam_tex,(p-flow*.84*t)*vec2(.39,.27)+slow.gr*.116);
+    vec4 rapid=texture(rapid_tex,(p-vec2(0.,2.11*t))*.057+.029*(slow.rg-.5));
+    vec4 foam=texture(rapid_tex,(p-vec2(.17,2.1)*t)*vec2(.13,.103)+.034*(billows.gr-.5));
+    vec3 below=texture(bottom_tex,world_p.xz*.19).rgb;
+    vec2 disturbance=(billows.rg-.5)*.8+(tiny.rg-.5)*.49+(slow.gb-.5)*.37;
+    disturbance+=(rapid.rg-.5)*.28+(foam.rg-.5)*.17;
+    float side=COLOR.b;
+    float current=COLOR.r*.86+side*.42+.39*(1.-COLOR.g);
+    float rapids=texture(noise_tex,vec2(p.x*.081,p.y*.124)).g;
+    float froth=slow.r*.26+rapid.a*.49+foam.a*.37+billows.b*.33+rapid.b*.51;
+    float white=river*smoothstep(1.11,1.72,froth+.43*current+.51*(rapids-.51));
+    float matter=clamp(.17+.85*rapid.a+.41*foam.a,0.,1.);
+    white*=matter;
+    float clear=max(0.,1.-white);
+    float ramp=mix(.25+km_weather.w*.29,.49+.69*current,river);
+    n=normalize(n+ramp*(disturbance.x*u+disturbance.y*v));
+    float angle=1.-abs(dot(n,VIEW));
+    vec3 deep=mix(vec3(.006,.026,.023),vec3(.018,.075,.061),COLOR.g);
+    vec3 sky=vec3(.071,.109,.133)*(.55+.47*slow.r);
+    vec3 bank=mix(deep,below*vec3(.68,.86,.69),side*.67);
+    vec3 shade=mix(bank,sky,.114+pow(angle,3.9)*.81);
+    vec3 lace=vec3(.36,.43,.42)*(.51+.57*foam.a+.23*slow.b);
+    ALBEDO=mix(shade,lace,white);
+    SPECULAR=.24+.29*clear;
+    ROUGHNESS=mix(.58,.255+.02*river,clear);
+    NORMAL=n;
+}

@@ -1,0 +1,52 @@
+shader_type spatial;
+render_mode cull_disabled,blend_mix,depth_draw_never,shadows_disabled;
+global uniform vec4 km_motion;
+global uniform vec4 km_weather;
+uniform sampler2D noise_tex:repeat_enable,filter_linear_mipmap;
+uniform sampler2D wave_tex:repeat_enable,filter_linear_mipmap;
+uniform vec4 keel[73];
+uniform vec4 vessel;
+varying vec2 travel;
+void vertex(){
+    vec4 line=keel[int(UV.y+.5)];
+    float lateral=UV.x*UV2.y;
+    VERTEX.xz=line.xy+lateral*line.zw;
+    travel=vec2(lateral,UV2.x);
+    vec2 p=MODEL_MATRIX[3].xz+VERTEX.xz;
+    float t=km_motion.x;
+    float b=textureLod(wave_tex,p/236.+vec2(.007,-.002)*t,1.).b;
+    float c=textureLod(wave_tex,p/48.+vec2(-.016,.005)*t,1.).b;
+    float h=(b-.5)*.51+(c-.5)*.265;
+    VERTEX.y=(.55+.58*km_motion.y)*h+.128+.18*(1.-smoothstep(.0,19.,UV2.x));
+}
+void fragment(){
+    float length_h=vessel.x;
+    float span=vessel.y;
+    float s=travel.y;
+    float aft=s-km_motion.x*vessel.w;
+    float x=abs(travel.x);
+    vec3 n=texture(noise_tex,vec2(travel.x,aft)/16.).rgb;
+    float wake=.47*span*smoothstep(.04*span,span*.71,s)+s*.196;
+    float spread=1.64+s*.034;
+    vec2 at=vec2(travel.x,aft);
+    float broad=texture(noise_tex,at/71.).r;
+    float rip=texture(noise_tex,at/43.).g;
+    float chop=(rip-.46)*2.12+(broad-.5)*1.71;
+    float edge=x-wake+((n.r-.51)*2.09+.44*chop)*spread;
+    float crest=1.-smoothstep(.033,1.,abs(edge)/spread);
+    float shape=.50*smoothstep(.0,.244,s/length_h);
+    shape=mix(.82*sqrt(smoothstep(.0,.293,s/length_h)),shape,smoothstep(.0,.255,s/length_h));
+    float bow=(1.-smoothstep(.008,.127,abs(x/span-shape-.024*chop-.06)))*(1.-smoothstep(.92,1.12,s/length_h));
+    float innerWidth=span*.191+max(0.,s-length_h)*.061;
+    float screw=(1.-smoothstep(.14,1.19,x/innerWidth))*smoothstep(.85,1.16,s/length_h);
+    float wash=(1.-smoothstep(.17,1.,x/max(.041,wake)))*(.14+.053*sin(.51*s-1.6*x));
+    float noise=texture(noise_tex,vec2(travel.x,aft*.89)/3.96).g;
+    float pattern=smoothstep(.23,.81,n.g*.55+noise*.41+.43*(n.b-.5)+.28*chop);
+    float width=max(max(crest*(1.-smoothstep(21.,length_h+vessel.z*.6,s)*.81),bow),max(screw,wash));
+    width=mix(width,width*.45,smoothstep(12.,32.,span));
+    float fade=smoothstep(.0,span*.38,s)*(1.-smoothstep(length_h,length_h+vessel.z,s))*(1.-smoothstep(.73,.995,abs(UV.x)));
+    ALBEDO=mix(vec3(.183,.381,.36),vec3(.91,.95,.94),pattern);
+    EMISSION=ALBEDO*(1.-km_weather.z)*(.19+.28*noise);
+    ROUGHNESS=.62;
+    ALPHA=clamp(.21+pattern*.82,0.,.973)*width*fade;
+}

@@ -1,0 +1,73 @@
+shader_type spatial;
+render_mode cull_disabled,diffuse_burley,specular_schlick_ggx;
+uniform sampler2D canvas : source_color,filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D noise_tex : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D drips : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform sampler2D stain : filter_linear_mipmap_anisotropic,repeat_enable;
+uniform float windage;
+global uniform vec4 km_weather;
+global uniform vec4 km_motion;
+varying vec3 p;
+varying vec3 n;
+varying vec3 right;
+varying vec3 lift;
+void vertex(){
+    p=VERTEX;
+    n=NORMAL;
+    vec3 other=abs(n.y)<.9?vec3(.0,1.,.0):vec3(.0,.0,1.);
+    vec3 u=normalize(cross(other,n));
+    right=mat3(MODELVIEW_MATRIX)*u;
+    lift=mat3(MODELVIEW_MATRIX)*cross(n,u);
+    float t=km_motion.x;
+    float wave=p.z*12.69+p.y*5.061-t*9.472+3.46*p.x;
+    float flutter=sin(wave)*.621+.291*sin(p.z*18.43+p.x*11.3-t*15.32);
+    float gust=UV2.y*(windage*.016+km_motion.y*.005);
+    VERTEX+=gust*flutter*vec3(n.x,.27,n.z);
+    NORMAL=normalize(NORMAL+.71*gust*cos(wave)*vec3(-3.46,-5.061,-12.69));
+}
+vec3 lay(sampler2D pattern,vec3 p0,vec3 w){
+    return w.x*texture(pattern,p0.zy).rgb+w.y*texture(pattern,p0.xz).rgb+w.z*texture(pattern,p0.xy).rgb;
+}
+void fragment(){
+    vec3 w=pow(abs(n),vec3(3.));
+    w/=max(.001,w.x+w.y+w.z);
+    vec3 pos=p*vec3(1.,-1.,1.);
+    vec3 textile=lay(canvas,pos*.813,w);
+    vec3 flakes=lay(noise_tex,pos*9.211,w);
+    vec3 silt=lay(stain,pos*vec3(1.121,.693,1.225),w);
+    vec3 water=lay(drips,pos*1.433,w);
+    vec3 grime=lay(noise_tex,pos*vec3(1.117,.689,.937),w);
+    float edge=abs(UV2.x);
+    float hem=1.-smoothstep(.049,.058,edge);
+    float seam=1.-smoothstep(.0,.004,abs(edge-.044));
+    float dash=step(.401,sin((UV.x+UV.y)*543.6));
+    float pixel=1.-smoothstep(.003,.009,fwidth(UV.x));
+    float wear=smoothstep(.62,.925,flakes.b*.92+.382*silt.r+.192*hem);
+    float shine=.7+grime.r*.62;
+    vec3 base=pow(COLOR.rgb,vec3(2.2))*mix(textile,vec3(dot(textile,vec3(.23,.621,.149))),.281)*shine;
+    float salt=smoothstep(.684,.824,flakes.g+.32*grime.r-.084);
+    base=mix(base,vec3(.193,.125,.061)*(.614+.68*flakes.b),.362*salt+.21*silt.r);
+    float fraying=clamp(silt.b+.29*wear+.086*seam,0.,.926);
+    base=mix(base,vec3(.44,.399,.306),fraying*.414);
+    base*=1.-.081*hem-.166*seam+.39*dash*seam*pixel;
+    float wet=km_weather.x;
+    float bead=water.b*km_weather.w;
+    float snow=km_weather.y*smoothstep(.514,1.037,n.y+.218*(grime.g-.5));
+    float pool=wet*smoothstep(.465,.58,edge+grime.r*.015);
+    float soak=wet*smoothstep(.456,.557,edge+.057*(grime.g-.452));
+    ALBEDO=mix(base*(1.-.245*wet-.231*soak),vec3(.532,.574,.63),snow)*(.68+.32*COLOR.a);
+    AO=COLOR.a; AO_LIGHT_AFFECT=.182;
+    SPECULAR=.438+.111*wet;
+    METALLIC=.018;
+    ROUGHNESS=clamp(.431+.171*wear+.131*grime.g+.097*salt-.178*wet-.271*pool-.188*bead+.343*snow,.073,.93);
+    CLEARCOAT=(.08+.331*wet+.544*bead)*(1.-snow);
+    CLEARCOAT_ROUGHNESS=.179-.093*wet;
+    vec2 grain=(flakes.rg-.5)*.084+.131*(silt.rg-.363)+.47*(textile.rg-vec2(.127,.091));
+    grain.y+=.193*seam*pixel*(dash-.4);
+    grain+=km_weather.w*(water.rg-.5);
+    float weave=UV.x*2831.+UV.y*1478.;
+    grain.x+=.053*cos(weave)*(1.-smoothstep(.67,2.,fwidth(weave)));
+    NORMAL=normalize(NORMAL+right*grain.x+lift*grain.y);
+    vec3 surface=(VIEW_MATRIX*vec4(0.,1.,0.,0.)).xyz;
+    NORMAL=normalize(mix(NORMAL,surface+vec3(water.xy-.5,.0)*.051*km_weather.w,pool*.945));
+}

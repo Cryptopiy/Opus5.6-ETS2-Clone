@@ -1,0 +1,52 @@
+shader_type spatial;
+render_mode diffuse_burley,specular_schlick_ggx;
+uniform sampler2D paint:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D raw:source_color,repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D bump:repeat_enable,filter_linear_mipmap_anisotropic;
+uniform sampler2D noise_tex:repeat_enable,filter_linear_mipmap;
+global uniform vec4 km_weather;
+global uniform vec4 km_sun;
+varying vec3 world;
+varying vec3 orientation;
+void vertex(){
+    world=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+    orientation=MODEL_NORMAL_MATRIX*NORMAL;
+}
+void fragment(){
+    vec3 n=normalize(orientation);
+    vec3 side=abs(n.y)>.94?vec3(1.,0.,0.):normalize(cross(n,vec3(0.,1.,0.)));
+    float x=dot(world,side);
+    float h=max(UV.y,0.);
+    float plank=UV.x;
+    vec2 planks=vec2(-h/2.563,plank/11.);
+    vec3 grain=texture(noise_tex,vec2(x*.968,world.y*.081)).rgb;
+    vec3 fade=texture(noise_tex,vec2(x*.448,h*.201)).rgb;
+    vec3 flecks=texture(noise_tex,vec2(x,h)*1.932).rgb;
+    vec3 pattern=texture(paint,planks).rgb;
+    vec3 boards=texture(raw,planks*.749).rgb;
+    float ton=clamp(.162+1.073*pattern.g,.167,.903);
+    vec3 nr=texture(bump,planks*.749).rgb;
+    float joint=abs(fract(plank+.5)*2.-1.);
+    float aa=1.-smoothstep(.064,.87,fwidth(plank));
+    float ribs=1.-.264*(1.-smoothstep(.011,.313,joint))*aa;
+    float wet=km_weather.x;
+    float night=km_weather.z;
+    vec3 base=pow(COLOR.rgb,vec3(2.2));
+    vec3 color=mix(base,vec3(.451,.353,.29),.011+.055*grain.r);
+    float foot=1.-smoothstep(.053,1.991,h+.32*(fade.g-.59));
+    float patina=clamp(.326*grain.g+.43*fade.r+.34*flecks.g+.319*foot,0.,1.);
+    float worn=smoothstep(.762,.946,patina);
+    vec3 salt=boards*vec3(1.66,1.956,2.1)+vec3(.146,.159,.158)*(.957+grain.g*.414);
+    color=mix(color,salt,min(1.,worn*.831+(1.-smoothstep(.067,.37,pattern.b))*.927));
+    color*=1.-.381*foot*smoothstep(.387,.808,patina);
+    float algae=1.-smoothstep(-.19,.309,h+.32*(grain.g-.579)+.38*(fade.b-.517));
+    ALBEDO=mix(color,vec3(.125,.134,.063)*(.74+fade.r*.49),algae*.725)*ton*(.728+.338*grain.g+.127*fade.g)*ribs*(1.-.21*wet);
+    ROUGHNESS=clamp(.596+.223*nr.b-.32*wet+.171*foot,.29,.93);
+    float taper=length(UV2*vec2(.996,.718));
+    float spot=exp(-taper*.86)*.612+exp(-taper*4.3)*2.12;
+    float bounce=(1.-night)*(.036+.048*smoothstep(.22,2.1,km_sun.w));
+    EMISSION=ALBEDO*(vec3(.89,.94,1.)*(bounce+.0127)+smoothstep(.18,.84,night)*vec3(1.,.51,.196)*(spot+.0092));
+    float relief=.484*(nr.g-.5)+.074*(grain.r-.5)+.221*(pattern.g-.713);
+    NORMAL=normalize(NORMAL+relief*(mat3(VIEW_MATRIX)*side));
+    SPECULAR=.27+.16*wet;
+}

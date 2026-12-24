@@ -1,0 +1,52 @@
+shader_type spatial;
+render_mode cull_disabled, diffuse_lambert, specular_schlick_ggx;
+global uniform vec4 km_motion;
+global uniform vec4 km_weather;
+global uniform vec4 km_sun;
+varying vec3 world_n;
+varying float shade;
+varying float edge;
+varying float vigor;
+varying float straw;
+varying float dusk;
+void vertex(){
+    vec3 root=MODEL_MATRIX[3].xyz;
+    float dist=distance(root,MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+    float presence=1.-smoothstep(15.,33.,dist);
+    float h=max(.0,VERTEX.y);
+    float bend=h*h*.193+.009*h;
+    float wind=km_motion.y;
+    float phase=dot(root.xz,vec2(.73,.41));
+    float clock=km_motion.x;
+    float gust=sin(phase+2.03*clock)+.39*sin(4.19*clock-.67*phase)+.17*cos(8.42*clock+1.314*phase);
+    vec3 adjust=vec3(gust,-.27*gust*gust,.81*gust+.29*sin(4.323*clock-2.83*phase));
+    VERTEX=(VERTEX+bend*wind*adjust)*presence;
+    world_n=normalize(MODEL_NORMAL_MATRIX*NORMAL);
+    edge=UV.x;
+    straw=UV.y;
+    dusk=smoothstep(.15,.55,km_sun.w);
+    vigor=smoothstep(.003,.051,h);
+    shade=.248+.522*vigor+.23*smoothstep(.03,.219,h);
+}
+void fragment(){
+    vec3 n=normalize(world_n);
+    vec3 view_n=mat3(VIEW_MATRIX)*n;
+    NORMAL=normalize(view_n);
+    float ridge=1.-smoothstep(.0,.116+fwidth(edge)*.374,abs(edge-.5));
+    float rim=smoothstep(.35,.52,abs(edge-.5));
+    float green=1.-smoothstep(.63,.97,straw);
+    float wet=km_weather.x;
+    float wax=green*(.15+.417*vigor);
+    float incidence=smoothstep(.11,.64,max(.0,n.y));
+    float ice=km_weather.y*smoothstep(.34,.81,vigor)*incidence;
+    vec3 leaf=pow(COLOR.rgb,vec3(2.15));
+    vec3 c=leaf*(.97+.16*ridge+.19*rim)*(1.-wet*.17)*shade;
+    ALBEDO=mix(c,vec3(.513,.524,.546),ice*.754);
+    float glow=pow(max(.0,-dot(VIEW_MATRIX*vec4(km_sun.xyz,0.),vec4(VIEW,0.))),3.)*dusk;
+    BACKLIGHT=ALBEDO*(.252+.581*vigor+.56*glow);
+    EMISSION=c*max(.0,-dot(n,km_sun.xyz))*(.017+.082*glow)*dusk;
+    ROUGHNESS=.84-.157*wax-.216*wet;
+    SPECULAR=.111+.181*wet+.176*wax;
+    AO=.39+.61*vigor;
+    AO_LIGHT_AFFECT=.259;
+}

@@ -1,0 +1,44 @@
+shader_type spatial;
+render_mode diffuse_burley;
+uniform sampler2D form : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D worn : source_color, filter_linear_mipmap,repeat_enable;
+uniform sampler2D bump : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grime : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D noise_tex : filter_linear_mipmap,repeat_enable;
+global uniform vec4 km_weather;
+varying vec3 world_position;
+void vertex(){world_position=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;}
+void fragment(){
+    vec2 p=UV2;
+    vec3 n=texture(noise_tex,p/16.+vec2(.31,.52)).rgb;
+    vec3 dirt=texture(noise_tex,p/3.5).rgb;
+    vec3 drops=texture(noise_tex,p*vec2(.35,.03)).rgb;
+    vec3 stream=texture(noise_tex,p*vec2(.131,.018)+dirt.g*.004).rgb;
+    vec3 body=texture(form,UV).rgb;
+    vec3 nr=texture(bump,UV).rgb;
+    vec3 coarse=texture(worn,UV*.63).rgb;
+    vec3 grit=texture(grime,UV*.72).rgb;
+    vec2 seam=abs(mod(p+vec2(1.58,.565),vec2(3.16,1.13))-vec2(1.58,.565));
+    vec2 wid=clamp(fwidth(p)*.54,vec2(.002),vec2(.3));
+    vec2 joint=(1.-smoothstep(.012-wid,.012+wid,seam))*(1.-smoothstep(vec2(.014),vec2(.083),wid));
+    float crack=max(joint.x,joint.y);
+    float h=p.y;
+    float salts=smoothstep(.57,.74,.36*dirt.r+.31*nr.g+.48*drops.g);
+    float damp=.47*stream.r+.23*stream.g+.17*n.r+.25*drops.r+.16*dirt.g-.08;
+    float dirty=smoothstep(.49,.73,damp);
+    float line=smoothstep(7.81,9.69,h+3.*(stream.r-.59)+.53*dirt.g);
+    float bed=1.-smoothstep(-.02,1.95,h+.94*(drops.g-.49));
+    float cast=smoothstep(.61,.78,stream.r+.23*(n.g-.5));
+    float stained=clamp(.19*dirt.g+.35*dirty+.24*cast+line*(.36+.7*dirty)+.38*bed,0.,.91);
+    vec3 stone=mix(body,coarse*.58,.21)*pow(COLOR.rgb,vec3(2.2))*vec3(1.3,1.38,1.42);
+    vec3 concrete=mix(stone,min(stone*.47,grit*.45),stained);
+    concrete+=.094*salts*(.52+.47*dirty);
+    float wet=km_weather.x;
+    float seam_darkness=(1.-.44*crack)*(1.-.38*bed)*(1.-.4*smoothstep(9.23,9.74,h));
+    ALBEDO=concrete*seam_darkness*(1.-.31*wet);
+    NORMAL_MAP=vec3(nr.rg,1.);
+    NORMAL_MAP_DEPTH=.77+.34*crack+.32*dirty;
+    ROUGHNESS=clamp(.26+.67*nr.b+.19*dirty-.39*wet,.24,.98);
+    SPECULAR=.31;
+    AO=seam_darkness;
+}

@@ -1,0 +1,55 @@
+shader_type spatial;
+render_mode unshaded,skip_vertex_transform,blend_add,depth_draw_never,cull_disabled,shadows_disabled,fog_disabled;
+uniform sampler2D wave_tex:repeat_enable,filter_linear_mipmap_anisotropic;
+global uniform vec4 km_motion;
+global uniform vec4 km_weather;
+global uniform vec4 km_haze;
+varying vec3 column;
+varying flat vec3 source;
+varying flat vec3 beam;
+varying flat vec2 axis;
+void vertex(){
+    vec3 lamp=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
+    vec3 eye=CAMERA_POSITION_WORLD;
+    float h=max(.25,lamp.y);
+    float e=max(.25,eye.y);
+    vec2 delta=lamp.xz-eye.xz;
+    float d=max(.051,length(delta));
+    axis=delta/d;
+    source=vec3(d,e,h);
+    float enabled=smoothstep(.14,.81,km_weather.z+.19*km_weather.w);
+    float far=1.-smoothstep(1780.,3070.,d);
+    enabled*=far*smoothstep(4.,26.,d)*step(.3,eye.y)*step(.1,lamp.y);
+    float strength=.698*abs(UV2.y)*enabled*exp(-d*km_haze.w*.931);
+    if(UV2.y<0.)strength*=.17+.99*smoothstep(.623,.92,sin(km_motion.x*3.077+VERTEX.y*.263));
+    float spec=e/(e+h);
+    float from=max(.03,min(e/(e+h+d*.148),spec*.74));
+    float to=min(.998,max((e+d*.154)/(e+h+d*.154),.236+.764*spec));
+    float dist=mix(from,to,UV.y)*d;
+    float size=clamp(.24+UV2.x*.121,.19,1.3);
+    float spread=size+dist*(.0128*km_motion.y+.0111);
+    float offset=(UV.x*2.-1.)*spread*step(.002,strength);
+    vec2 p=eye.xz+axis*dist+vec2(-axis.y,axis.x)*offset;
+    column=vec3(dist,offset,spread);
+    beam=(pow(COLOR.rgb,vec3(2.2))+.026)*strength;
+    VERTEX=(VIEW_MATRIX*vec4(p.x,.154,p.y,1.)).xyz;
+}
+void fragment(){
+    vec2 p=CAMERA_POSITION_WORLD.xz+axis*column.x+vec2(-axis.y,axis.x)*column.y;
+    float t=km_motion.x;
+    vec2 ripple=texture(wave_tex,p/48.+vec2(-.016,.005)*t).rg-.5;
+    vec2 small=texture(wave_tex,vec2(p.y*.82+p.x*.52,p.x*.82-p.y*.52)/11.+vec2(.002,-.033)*t).gr-.5;
+    float phase=dot(axis,p)*1.71+dot(ripple,axis)*8.14+t*1.76;
+    float magn=clamp(column.x*.00126,.18,1.);
+    float slope=source.y/max(.1,column.x)-source.z/max(.1,source.x-column.x);
+    float ds=dot(ripple+small*.72,axis);
+    float across=column.y/max(.05,column.z);
+    float index=across+.32*dot(ripple*1.5+small,vec2(-axis.y,axis.x));
+    float near=exp(-abs(slope+.237*ds)*23.1-abs(index)*7.3);
+    float far=exp(-abs(slope)*18.-abs(index)*4.41);
+    float spikes=sin(phase*(1.-magn*.81)+.65*ds);
+    float sparkle=clamp(.37+abs(ds)*3.1+spikes*.62,.018,1.49);
+    float edge=smoothstep(0.,.071,UV.y)*(1.-smoothstep(.85,1.,UV.y));
+    ALBEDO=beam*edge*(near*(1.15-.47*magn)+far*(.25+.27*magn))*sparkle*(1.-smoothstep(.66,1.,abs(across)));
+    ALPHA=1.;
+}
