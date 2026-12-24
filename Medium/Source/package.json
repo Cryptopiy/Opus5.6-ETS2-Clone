@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"start":"electron SrcClaude"},"devDependencies":{"electron":"35.7.5"}}

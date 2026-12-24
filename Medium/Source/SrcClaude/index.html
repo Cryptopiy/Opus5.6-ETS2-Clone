@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>NORDLINE • Северный рейс</title>
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#0b1015;color:#eef1f0;font:15px/1.35 "Segoe UI",sans-serif;overflow:hidden;user-select:none}
+canvas{position:absolute;inset:0;width:100%;height:100%}[hidden]{display:none!important}
+#menu{position:absolute;inset:0 auto 0 0;width:min(468px,46%);padding:34px 36px 26px;background:#0e151aee;overflow:auto;scrollbar-width:thin;border-right:1px solid #ffffff14}
+h1{font:600 38px/1 "Bahnschrift","Segoe UI",sans-serif;letter-spacing:.02em;margin:0}h1+p{margin:6px 0 22px;color:#9fb0b6}
+h2{font:600 14px "Segoe UI";margin:20px 0 6px;color:#e9b872}label{display:grid;grid-template-columns:128px 1fr;align-items:center;margin:5px 0;color:#c5cfd2}
+select{appearance:none;border:1px solid #ffffff1c;border-radius:4px;background:#1b262c;color:#fff;font:inherit;padding:6px 10px}select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #e9b872;outline-offset:1px}
+#garage{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin-top:8px}#garage label{grid-template-columns:22px 1fr}#garage input{accent-color:#e9b872;margin:0;width:15px;height:15px}
+button{width:100%;margin:22px 0 14px;padding:13px;border:0;border-radius:4px;background:#e9b872;color:#141a1d;font:600 16px "Segoe UI";cursor:pointer}button:hover{background:#f6cd90}
+#keys{color:#9fb0b6;font-size:13px;line-height:1.65}kbd{font:600 12px "Segoe UI";color:#fff;background:#ffffff14;border-radius:3px;padding:1px 6px}
+#hud{position:absolute;left:28px;bottom:24px;display:flex;align-items:flex-end;gap:22px;text-shadow:0 1px 6px #000a;font-variant-numeric:tabular-nums}#hud b{font:300 54px/0.9 "Segoe UI";min-width:86px;text-align:right}#hud div{line-height:1.45;color:#dfe6e6}#hud i{font-style:normal;color:#f1c37e}
+#msg{position:absolute;top:7%;left:50%;transform:translateX(-50%);background:#0e151ae0;padding:11px 22px;border-radius:4px}#msg:empty{display:none}
+#load{position:absolute;inset:0;background:#0b1015;display:grid;place-content:center;text-align:center;gap:14px;z-index:5}#load span{color:#9fb0b6}#bar{width:320px;height:3px;background:#ffffff1c}#bar i{display:block;height:100%;width:0;background:#e9b872}
+</style><canvas id="view"></canvas><div id="hud" hidden></div><div id="msg"></div>
+<div id="menu" hidden><h1>Nordline</h1><p>Северный рейс, 30 км от Альп до порта</p><section id="fields"></section><h2>Оснащение</h2><div id="garage"></div><button id="go">В путь</button>
+<div id="keys"><kbd>W A S D</kbd> езда, <kbd>P</kbd> автопилот, <kbd>1</kbd>–<kbd>8</kbd> камеры<br><kbd>F</kbd> фоторежим, <kbd>T</kbd> замедление, <kbd>H</kbd> убрать интерфейс<br><kbd>J</kbd> погода, <kbd>N</kbd> свет, <kbd>R</kbd> повтор, <kbd>F11</kbd> полный экран</div></div>
+<div id="load"><h1>Nordline</h1><div id="bar"><i></i></div><span id="ls">Загрузка материалов</span></div>
+<script type="module" src="game.js"></script>
