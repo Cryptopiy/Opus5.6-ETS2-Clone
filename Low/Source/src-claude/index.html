@@ -1,0 +1,18 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>NORTHLINE</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;overflow:hidden;font:15px/1.35 "Segoe UI",sans-serif;color:#ece9e1;background:#0c1116;user-select:none}
+canvas{position:absolute;inset:0;width:100vw;height:100vh;display:block}
+#menu{position:absolute;left:0;top:0;bottom:0;width:380px;overflow:auto;background:#12181dee;padding:26px 28px;border-right:1px solid #2b343b}
+#menu header{margin-bottom:18px}h1{font:600 27px Bahnschrift,sans-serif;margin:0}#menu p{margin:2px 0 0;color:#97a2a9}
+label{display:flex;align-items:center;justify-content:space-between;margin:7px 0}
+select,input[type=color]{width:178px;height:32px;background:#222c33;color:#f3f0e8;border:1px solid #38444c;border-radius:4px;padding:0 8px;font:inherit}input[type=color]{padding:3px}
+select:focus,button:focus,input:focus{outline:2px solid #d98a4a;outline-offset:1px}
+.ch{display:grid;grid-template-columns:1fr 1fr;margin:12px 0 4px}.ch label{justify-content:flex-start;gap:9px;margin:5px 0}input[type=checkbox]{accent-color:#c96f35;width:16px;height:16px;margin:0}
+button{width:100%;height:42px;margin-top:14px;border:0;border-radius:4px;background:#c96f35;color:#fff;font:600 16px "Segoe UI",sans-serif;cursor:pointer}button:hover{background:#dd8247}
+#menu .k{font-size:13px;margin-top:14px}
+#hud{position:absolute;left:22px;bottom:20px;padding:9px 15px;background:#10161bcc;border-radius:4px;font-variant-numeric:tabular-nums}#hud b{font:600 21px Bahnschrift}#hud i{display:inline-block;width:1px;height:14px;background:#ffffff30;margin:0 12px;vertical-align:-2px}#hud u{text-decoration:none;color:#97a2a9}
+#load{position:absolute;inset:0;background:#0c1116;display:grid;place-content:center;text-align:center}#load span{color:#97a2a9;margin-top:6px}
+</style>
+<canvas id="screen3"></canvas><div id="hud" hidden></div><div id="menu" hidden></div><div id="load"><h1>NORTHLINE</h1><span>Загрузка</span></div>
+<script src="game.js"></script></html>
