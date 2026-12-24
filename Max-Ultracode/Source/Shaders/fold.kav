@@ -1,0 +1,239 @@
+#version 450
+// The crash for every vertex of both vehicles. The same arithmetic as Drive/Imprint.cs (Fold) and
+// Drive/Shape.cs, which move the rigid bodies and the tests. Keep them alike.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) restrict buffer Skin{uint skin[];};
+layout(set=0,binding=1,std430) restrict readonly buffer Rest{uint rest[];};
+struct Side{vec4 grid;vec4 size;ivec4 at;};
+layout(set=0,binding=2,std430) restrict readonly buffer State{
+    vec4 lean[3];      // rows of the travel of the cab
+    vec4 seat;         // eyes of the driver, minus the wheelbase
+    vec4 moved;        // the same after the crash, travel of the rear wall
+    vec4 push;         // dent of the rear wall left and right, bulge of the headboard
+    vec4 fold[2];      // reach of the crush and height of the roof: tractor, semitrailer
+    Side sides[6];     // front, left, right of both
+    vec4 hull;         // lean of the box, height of its foot (below zero for a tank) and roof, number of dents
+    vec4 dents[12];    // place and depth, way inwards
+    float field[];
+}now;
+layout(set=0,binding=3,std430) restrict readonly buffer Lattice{float net[];};
+layout(set=0,binding=4,std430) restrict buffer Extra{uint extra[];};
+layout(push_constant,std430) uniform Job{
+    vec4 back[3];      // rows: axes of the vehicle to axes of the node
+    uint count,normals,step,host;
+    uint more,moreStep,flags,pad;
+}job;
+const float PAD=.05;
+float sat(float x){return clamp(x,0.,1.);}
+float ease(float a,float b,float x){float t=sat((x-a)/(b-a));return t*t*(3.-2.*t);}
+float at(int s,float u,float h){
+    Side d=now.sides[s];
+    float a=clamp((u-d.grid.x)*d.grid.z,0.,d.size.x-1.001),b=clamp((h-d.grid.y)*d.grid.w,0.,d.size.y-1.001);
+    int i=int(a),j=int(b),n=int(d.size.x),k=d.at.x+j*n+i;
+    a-=float(i);b-=float(j);
+    float p=mix(now.field[k],now.field[k+1],a),q=mix(now.field[k+n],now.field[k+n+1],a);
+    return mix(p,q,b);
+}
+float node(ivec3 c){return net[((c.z&31)*16+(c.y&15))*16+(c.x&15)];}
+float facet(vec3 u){
+    vec3 f=floor(u);ivec3 c=ivec3(f);u-=f;ivec3 d=ivec3(1);
+    if((c.x&1)!=0){u.x=1.-u.x;c.x++;d.x=-1;}
+    if((c.y&1)!=0){u.y=1.-u.y;c.y++;d.y=-1;}
+    if((c.z&1)!=0){u.z=1.-u.z;c.z++;d.z=-1;}
+    ivec3 X=ivec3(d.x,0,0),Y=ivec3(0,d.y,0),Z=ivec3(0,0,d.z),e1,e2;vec3 w;
+    if(u.x>=u.y){
+        if(u.y>=u.z){e1=X;e2=X+Y;w=u.xyz;}
+        else if(u.x>=u.z){e1=X;e2=X+Z;w=u.xzy;}
+        else{e1=Z;e2=X+Z;w=u.zxy;}
+    }else{
+        if(u.x>=u.z){e1=Y;e2=X+Y;w=u.yxz;}
+        else if(u.y>=u.z){e1=Y;e2=Y+Z;w=u.yzx;}
+        else{e1=Z;e2=Y+Z;w=u.zyx;}
+    }
+    return node(c)*(1.-w.x)+node(c+e1)*(w.x-w.y)+node(c+e2)*(w.y-w.z)+node(c+d)*w.z;
+}
+float buckle(vec3 p,float fine){
+    float wz=.055*sin(2.3*p.y+1.1*p.x+.6),wy=.07*sin(1.9*p.z+.7*p.y+2.1);
+    return .104*facet(vec3(p.x*2.1+7.3+.25*p.y,(p.y+wy)*2.05+3.1,(p.z+wz)*3.7+.45*p.y+9.2))
+        +(fine<=0.?0.:.017*fine)*facet(vec3(p.x*6.3+2.2,p.y*5.1-p.z*.9+5.7,p.z*8.1+p.y*1.7+3.4));
+}
+float relief(vec3 p,float roof,float fine,out vec3 way){
+    float h=buckle(p,fine);
+    float x=ease(.5,1.04,abs(p.x)),y=ease(roof-.6,roof-.08,p.y),level=1.-x*(1.-y);
+    float frame=1.-.62*ease(roof*.5,roof*.56,p.y)*(1.-y);
+    h*=mix(1.,h<0.?-1.:1.,level)*frame;
+    way=vec3(x*sign(p.x)*(1.-.4*y),y,(1.-x)*(1.-y)*.85);
+    return h;
+}
+vec3 move(int set,vec3 p,float stiff,float crease,out float lost){
+    int f=set*3;float z0=now.sides[f].size.z,most=now.sides[f].size.w,depth=now.fold[set].x,roof=now.fold[set].y;
+    lost=0.;
+    float c=most>.002&&p.z<z0+depth?at(f,p.x,p.y):0.;
+    vec3 q=p;
+    if(c>.002){
+        float full=sat(c*22.),push=c+PAD*(1.-exp(-c*22.));
+        float zone=max(push*1.13,min(depth,c*1.22+.52)),t=(p.z-z0)/zone;
+        if(t<1.){
+            float k=min(1.45,.88*zone/push),left=t<=0.?1.:1.-t;
+            q.z=p.z+push*pow(left,k);
+            float layer=PAD*.8*(1.-exp((p.z-z0)*2.4))*full;
+            if(t<0.)q.z=z0+push-layer;
+            float r=1.-min(.93,push*k/zone*pow(max(left,.0001),k-1.));
+            lost=sqrt(1.-r*r)*ease(.03,.42,c)*ease(1.,.72,t)*stiff;
+            if(crease>0.){
+                vec3 way;float h=relief(p,roof,1.,way);
+                float skinned=ease(-.02,.16,q.z-z0-push);
+                q+=way*(h*lost*crease*(.25+.75*max(skinned,way.z)));
+                q.y-=lost*.03*ease(1.1,.2,p.y);
+                q.z=max(q.z,z0+push-PAD*.8*full);
+                float near=at(f,q.x,q.y);
+                if(near>c)q.z=max(q.z,z0+near+.012);
+            }
+        }
+    }
+    int s=p.x<0.?f+1:f+2;
+    if(now.sides[s].size.w>.002){
+        float e=at(s,q.z,q.y);
+        if(e>.0015){
+            float datum=now.sides[s].size.z,x=abs(q.x),wall=datum-e;
+            float zone=e*1.7+.16,u=(datum-x)/zone;
+            if(u<1.){
+                float follow=u<=0.?1.:pow(1.-u,1.3),into=x-e*follow;
+                if(crease>0.){
+                    into-=abs(buckle(p,1.))*.38*ease(.02,.17,e)*follow*ease(0.,.05,wall-into+.05)*stiff*crease;
+                    lost=max(lost,.42*ease(.015,.15,e)*follow*stiff);
+                }
+                q.x=sign(p.x)*min(into,wall-.004);
+                q.z+=e*.26*follow;
+            }
+        }
+    }
+    return q;
+}
+vec3 spare(vec3 p,vec3 q){
+    float ahead=now.seat.z-p.z,across=abs(p.x-now.seat.x);
+    if(ahead<.2&&ahead>-.9&&across<.47)return p+(now.moved.xyz-now.seat.xyz);
+    if(ahead<.2||across>1.05)return q;
+    float limit=now.moved.z-(.3+.34*sat((ahead-.2)/1.1));
+    if(q.z<=limit)return q;
+    float w=ease(1.05,.7,across);
+    return vec3(q.x,mix(q.y,min(q.y,p.y+now.moved.y-now.seat.y),w),mix(q.z,limit,w));
+}
+// 0 frame, 1 cab, 2 semitrailer, 3 interior
+vec3 bend(uint host,vec3 p,float crease,out float lost){
+    lost=0.;
+    if(host==0u)return move(0,p,.42,crease,lost);
+    if(host==1u||host==3u){
+        float back=p.z-(now.seat.w+.55);
+        vec3 q=vec3(dot(now.lean[0],vec4(p,1.)),dot(now.lean[1],vec4(p,1.)),dot(now.lean[2],vec4(p,1.)));
+        if(back>0.){
+            float d=p.x<0.?now.push.x:now.push.y;
+            if(d>0.)q.z-=d*ease(0.,.5,back)*ease(1.25,1.7,p.y)*ease(3.3,2.6,p.y);
+        }
+        q=move(0,q,1.,crease,lost);
+        if(host==1u)return q;
+        q=spare(p,q);
+        if(now.sides[0].size.w>.002){float c=at(0,q.x,q.y),z0=now.sides[0].size.z;if(c>.002)q.z=max(q.z,z0+c+.13*sat(c*6.)+.05*sat((p.z-z0)*.6));}
+        return q;
+    }
+    if(host==2u){
+        vec3 q=p;
+        if(p.z<-1.1&&p.y>1.25){
+            float w=ease(-.35,.35,p.x),d=mix(now.push.z,now.push.w,w);
+            if(d>0.)q.z-=d*ease(-1.1,-1.45,p.z)*ease(1.22,1.85,p.y)*ease(3.98,3.,p.y)*ease(1.31,.85,abs(p.x));
+        }
+        return move(1,q,1.,crease,lost);
+    }
+    // 4: tank or container on its way over the frame
+    vec3 q=p;q.x+=now.hull.x*(p.y-now.hull.y);
+    for(int i=0;i<int(now.hull.w);i++){
+        vec3 at=now.dents[2*i].xyz,into=now.dents[2*i+1].xyz,o=p-at;
+        float push=now.dents[2*i].w,s=dot(o,into),zone=max(push*1.25,push*1.2+.42),t=s/zone;
+        if(t>=1.)continue;
+        float wide=now.dents[2*i+1].w,far=length(o-into*s),reach=(.75+push*2.6)*wide,here=ease(reach+.75*wide,reach*.55,far);
+        if(here<=0.)continue;
+        push*=here;
+        float k=min(1.45,.88*zone/max(.01,push)),left=t<=0.?1.:1.-t;
+        float r=1.-min(.9,push*k/zone*pow(max(left,.0001),k-1.));
+        q+=into*(t<=0.?push-s*.93*here:push*pow(left,k));
+        float l=sqrt(1.-r*r)*ease(.02,.2,push)*ease(1.,.6,t);
+        if(crease>0.&&l>.01){bool plate=now.hull.y<0.;vec3 way;float h=relief(p,now.hull.z,plate?0.:1.,way)*(plate?.45:1.);way-=into*dot(way,into);q+=way*(h*l*.8*crease);}
+        lost=max(lost,l);
+    }
+    return q;
+}
+vec3 unoct(uint w){
+    vec2 f=vec2(w&65535u,w>>16)/65535.*2.-1.;vec3 n=vec3(f,1.-abs(f.x)-abs(f.y));
+    float t=max(-n.z,0.);n.x+=n.x>=0.?-t:t;n.y+=n.y>=0.?-t:t;return normalize(n);
+}
+uint oct(vec3 n){
+    n/=abs(n.x)+abs(n.y)+abs(n.z);
+    if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
+    uvec2 u=uvec2(clamp(n.xy*.5+.5,0.,1.)*65535.);return u.x|u.y<<16;
+}
+// Tangents keep the handedness in the half of the second number.
+uint octHand(vec3 n,bool plus){
+    n/=abs(n.x)+abs(n.y)+abs(n.z);
+    if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
+    vec2 f=n.xy*.5+.5;f.y=max(f.y,1./32767.);f.y=f.y*.5+.5;if(!plus)f.y=1.-f.y;
+    uvec2 u=uvec2(clamp(f,0.,1.)*65535.);return u.x|u.y<<16;
+}
+mat3 swivel(vec3 a,vec3 b){
+    vec3 v=cross(a,b);float c=dot(a,b);
+    if(c<-.99)return mat3(1.);
+    float k=1./(1.+c);
+    return mat3(vec3(v.x*v.x*k+c,v.x*v.y*k+v.z,v.x*v.z*k-v.y),vec3(v.x*v.y*k-v.z,v.y*v.y*k+c,v.y*v.z*k+v.x),vec3(v.x*v.z*k+v.y,v.y*v.z*k-v.x,v.z*v.z*k+c));
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=job.count)return;
+    uint r=i*10u;
+    vec3 p=vec3(uintBitsToFloat(rest[r]),uintBitsToFloat(rest[r+1u]),uintBitsToFloat(rest[r+2u]));
+    vec3 n=unoct(rest[r+3u]);
+    vec3 a=vec3(uintBitsToFloat(rest[r+4u]),uintBitsToFloat(rest[r+5u]),uintBitsToFloat(rest[r+6u]));
+    uint kind=rest[r+7u]&3u;
+    uint tangent=rest[r+9u];vec3 tg=tangent!=0u?unoct(tangent):vec3(0.);bool plus=(rest[r+7u]&4u)!=0u;
+    vec3 q,m;float lost,none;
+    if(kind==0u){
+        const float e=.012;
+        q=bend(job.host,p,1.,lost);
+        vec3 o=bend(job.host,p,0.,none);
+        vec3 x=bend(job.host,p+vec3(e,0,0),0.,none)-o,y=bend(job.host,p+vec3(0,e,0),0.,none)-o,z=bend(job.host,p+vec3(0,0,e),0.,none)-o;
+        m=cross(y,z)*n.x+cross(z,x)*n.y+cross(x,y)*n.z;
+        m=dot(m,m)>1e-18?normalize(m):n;
+        if(tangent!=0u)tg=x*tg.x+y*tg.y+z*tg.z;
+    }else{
+        const float e=.045;
+        vec3 o=bend(job.host,a,1.,lost);
+        vec3 x=bend(job.host,a+vec3(e,0,0),1.,none)-o,y=bend(job.host,a+vec3(0,e,0),1.,none)-o,z=bend(job.host,a+vec3(0,0,e),1.,none)-o;
+        mat3 turn=mat3(1.);
+        int f=job.host==2u?3:0;float z0=now.sides[f].size.z,most=job.host==4u?0.:now.sides[f].size.w;
+        if(kind==2u){
+            vec3 axis=unoct(rest[r+8u]),t=x*axis.x+y*axis.y+z*axis.z;
+            if(dot(t,t)>1e-10)turn=swivel(axis,normalize(t));
+        }else{
+            vec3 u=normalize(x),v=y-u*dot(y,u);
+            if(dot(v,v)>1e-12){v=normalize(v);turn=mat3(u,v,cross(u,v));}
+            if(most>.002){
+                float c=at(f,o.x,o.y),reach=uintBitsToFloat(rest[r+8u]);
+                if(c>.002)o.z=max(o.z,z0+c+reach*sat(c*8.)+.004);
+            }
+        }
+        q=o+turn*(p-a);m=turn*n;tg=turn*tg;lost=0.;
+        if(most>.002){float c=at(f,q.x,q.y);if(c>.002)q.z=max(q.z,z0+c+.008*sat(c*22.));}
+    }
+    vec4 h=vec4(q,1.);
+    vec3 v=vec3(dot(job.back[0],h),dot(job.back[1],h),dot(job.back[2],h));
+    if(any(isnan(v))||any(isinf(v)))v=vec3(dot(job.back[0],vec4(p,1.)),dot(job.back[1],vec4(p,1.)),dot(job.back[2],vec4(p,1.)));
+    m=vec3(dot(job.back[0].xyz,m),dot(job.back[1].xyz,m),dot(job.back[2].xyz,m));
+    uint k=i*3u;
+    skin[k]=floatBitsToUint(v.x);skin[k+1u]=floatBitsToUint(v.y);skin[k+2u]=floatBitsToUint(v.z);
+    k=job.normals+i*job.step;
+    skin[k]=oct(m);
+    if(job.step>1u&&tangent!=0u){
+        tg=vec3(dot(job.back[0].xyz,tg),dot(job.back[1].xyz,tg),dot(job.back[2].xyz,tg));
+        tg-=m*dot(tg,m);
+        skin[k+1u]=octHand(dot(tg,tg)>1e-12?normalize(tg):vec3(1,0,0),plus);
+    }
+    if(job.moreStep>0u)extra[job.more+i*job.moreStep+3u]=floatBitsToUint(lost);
+}

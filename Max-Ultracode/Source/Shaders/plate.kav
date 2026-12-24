@@ -1,0 +1,23 @@
+#version 450
+// Keep the one number per texel that the ground reads from a tile of a large static map.
+layout(local_size_x=8,local_size_y=8)in;
+layout(set=0,binding=0)uniform sampler2D tile;
+#ifdef DEEP
+layout(set=0,binding=1,r16)uniform restrict writeonly image2D plate;
+#else
+layout(set=0,binding=1,r16f)uniform restrict writeonly image2D plate;
+#endif
+layout(push_constant,std430)uniform Place{ivec2 at;int size;int spare;}place;
+void main(){
+    ivec2 cell=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(cell,ivec2(place.size))))return;
+    vec3 code=texelFetch(tile,cell,0).rgb;
+#ifdef DEEP
+    // Three groups of five bits hold the distance. Zero stays the empty sky.
+    code=round(code*32.)-1.;
+    float value=code.b<0.?0.:(dot(code,vec3(1024.,32.,1.))+1.)/65535.;
+#else
+    float value=code.r;
+#endif
+    imageStore(plate,cell+place.at,vec4(value));
+}

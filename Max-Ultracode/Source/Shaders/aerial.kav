@@ -1,0 +1,352 @@
+#version 450
+// Distances, axes and the reversed depth plane are in metres.
+layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
+// LOW marches through the two cloud layers once for a block of two by two pixels. The second
+// pass works in every pixel and takes the clouds from the neighbours at the same distance.
+#ifdef LOW
+layout(rgba16f,set=0,binding=0) uniform restrict writeonly image2D billows;
+layout(rgba16f,set=0,binding=4) uniform restrict writeonly image2D shreds;
+#else
+layout(rgba16f,set=0,binding=0) uniform restrict image2D scene;
+layout(set=0,binding=4) uniform sampler2D billows;
+layout(set=0,binding=5) uniform sampler2D shreds;
+#endif
+layout(set=0,binding=1) uniform sampler2D distance_buffer;
+layout(set=0,binding=2) uniform sampler3D vapour;
+layout(set=0,binding=3) uniform sampler3D cumulus;
+layout(push_constant,std430) uniform Weather {
+    vec4 origin;     // viewpoint and near
+    vec4 east;       // scaled right, far clip
+    vec4 north;      // scaled up, detail level
+    vec4 forward;    // tangent, tunnel depth
+    vec4 sun;        // direction, direct contribution
+    vec4 air;        // indirect radiance, extinction
+    vec4 supply;     // clouds, dawn, rain, night
+    vec4 timing;     // drift, strike, snow, base fraction
+} u;
+float linear(float depth){
+    float z=u.origin.w;
+    return z*u.east.w/(z+depth*(u.east.w-z));
+}
+float fnoise(vec2 p){
+    return fract(52.982932*fract(dot(p,vec2(.06711056,.00583715))));
+}
+float sf(float x){return clamp(x,0.,1.);}
+float luminance(vec3 c){return dot(c,vec3(.243,.682,.075));}
+
+// Integral of an exponential atmosphere along a slanted segment. A much
+// thinner frost layer continues above the main inversion at the tree line.
+float density(float y0,float y1){
+    float a=max(-.24,(y0-174.)*.00519);
+    float b=max(-.24,(y1-174.)*.00519);
+    float d=abs(a-b);
+    float v=d>.003?(1.-exp(-d))/d:1.-.5*d;
+    return (.064+.936*exp(-min(a,b))*v);
+}
+
+
+// Sun-oriented periodic volume. A 384 × 384 × 96 scattering table stores
+// condensed water and the result of integrating three light paths from it.
+// The very first horizontal slice contains the footprints at the cloud base.
+const float cloud_base=1425.;
+const vec3 cloud_inv=vec3(1./10800.,1./10800.,1./2256.);
+vec3 cloudCoordinates(vec3 p){
+    vec2 l=normalize(u.sun.xz);
+    vec2 v=vec2(dot(p.xz,l),dot(p.xz,vec2(-l.y,l.x)));
+    return vec3(v+vec2(944.,873.)+vec2(-9.24,2.44)*u.timing.x,p.y-cloud_base)*cloud_inv;
+}
+vec3 pathWeights(){
+    float h=u.sun.y;
+    float low=1.-smoothstep(.115,.455,h);
+    float high=smoothstep(.455,.744,h);
+    return vec3(low,1.-low-high,high);
+}
+float sunShade(vec3 p){
+    if(u.sun.y<.03||u.supply.w>.69||p.y>=cloud_base)return 0.;
+    vec3 uvw=cloudCoordinates(p);
+    vec3 base=vec3(uvw.xy,.5/96.);
+    vec3 m=(cloud_base-p.y)/10800.*vec3(8.144346,1.96261,.900404);
+    vec3 raw=vec3(textureLod(cumulus,base+vec3(m.x,0.,0.),0.).g,
+                  textureLod(cumulus,base+vec3(m.y,0.,0.),0.).b,
+                  textureLod(cumulus,base+vec3(m.z,0.,0.),0.).a);
+    return dot(raw,pathWeights())*(1.-smoothstep(cloud_base-241.,cloud_base,p.y));
+}
+vec4 cells(vec3 o,vec3 ray,float distance_m,float jitter,float alignment,vec3 haze){
+    float gold=u.supply.y;
+    float over=u.supply.x;
+    float drift=u.timing.x;
+    float lo=72.;
+    float hi=min(distance_m,17260.);
+    if(abs(ray.y)>.0001){
+        vec2 bounds=(cloud_base+vec2(34.,2234.)-o.y)/ray.y;
+        lo=max(lo,min(bounds.x,bounds.y));
+        hi=min(hi,max(bounds.x,bounds.y));
+    }else if(o.y<cloud_base||o.y>cloud_base+2256.)return vec4(0.);
+    if(hi<=lo)return vec4(0.);
+    float wet=smoothstep(.33,.86,over);
+    float base_light=1.-smoothstep(.26,.975,u.supply.w);
+    vec3 mask=pathWeights();
+    vec3 start=cloudCoordinates(o);
+    vec3 dir=cloudCoordinates(o+ray*900.)-start;
+    dir/=900.;
+    vec3 colour=vec3(0.);
+    float through=1.;
+    // March through empty air using the conservative clearance encoded in R.
+    // Water bodies need short integration steps even on a near-tangent view.
+    int n=u.north.w>2.5?120:(u.north.w>1.5?92:69);
+    float step_m=u.north.w>2.5?14.5:(u.north.w>1.5?22.5:39.);
+    float t=lo+step_m*(.23+.46*jitter);
+    float key=clamp(.19+pow(alignment,10.)*.247+pow(alignment,107.)*.664,.0,1.8);
+    vec3 direct=mix(vec3(1.,.959,.924),vec3(1.,.572,.272),gold);
+    vec3 ambient=mix(vec3(.258,.333,.498),vec3(.195,.161,.175),gold);
+    direct=mix(direct,vec3(.29,.34,.414),wet);
+    ambient=mix(ambient,vec3(.121,.155,.199),wet);
+    vec3 haste=vec3(-.000263,.000959,.000133)*drift;
+    for(int i=0;i<120;i++){
+        if(t>hi||through<.017||i>=n)break;
+        vec3 uv=start+dir*t;
+        vec4 cell=textureLod(cumulus,uv,.0);
+        float d_free=clamp(.25098-cell.r,0.,.251)*4450.;
+        float ds=max(d_free,step_m*max(.89,t*.00016));
+        ds*=.97+.052*jitter;
+        cell.r=max(.0,(cell.r-.25098)*1.335);
+        if(cell.r>.005){
+            vec3 curve=uv*vec3(13.71,13.71,2.84)+haste;
+            vec2 erosion=textureLod(vapour,curve,0.).rg;
+            vec2 grain=textureLod(vapour,curve*3.1+haste*.56,0.).rg;
+            float fringe=1.-cell.r*cell.r;
+            float rho=sf(cell.r+fringe*(.657*(erosion.r-.565)+.394*(grain.r-.527)));
+            float a=1.-exp(-.0197*rho*min(hi-t,ds));
+            float e=dot(cell.gba,mask);
+            float tuft=clamp((.88*erosion.g+.51*grain.g-.72)*fringe,-.5,.48);
+            float scattering=clamp(e*(.94+.54*tuft)+.091*tuft,.0,1.);
+            float alt=smoothstep(.062,.66,uv.z);
+            float bottom=.493+.575*alt+.172*erosion.g;
+            vec3 sun=direct*(1.031+key)*(.049+.28*alt+.19*scattering+1.551*scattering*scattering);
+            sun*=1.-wet*.52;
+            vec3 c=ambient*(.84*bottom)+sun;
+            c*=mix(1.,.844,smoothstep(.15,.43,ray.y));
+            c*=mix(1.,.595,gold);
+            c*=base_light+u.timing.y*.85;
+            float far_m=.037+.607*smoothstep(4700.,15820.,t);
+            c=mix(c,haze,far_m);
+            float fade=1.-smoothstep(12200.,17260.,t);
+            a*=fade;
+            colour+=through*a*c;
+            through*=1.-a;
+        }
+        t+=ds;
+    }
+    return vec4(colour,1.-through);
+}
+
+// A layer of broken hill cloud. Noise is sampled in world space, its height
+// band follows the inversion rather than a volume recentered at the observer.
+vec4 wisps(vec3 origin,vec3 ray,float distance_m,float jitter,float alignment,vec3 light){
+    float opacity=u.supply.x;
+    float high=smoothstep(.04,.40,u.supply.y);
+    float thick=u.supply.z;
+    float base=opacity>.67?466.:773.;
+    float top=base+mix(355.,712.,opacity);
+    float cut=clamp(.804-.223*opacity,.551,.759);
+    float time=u.timing.x;
+    vec3 drift=vec3(-time*3.47,0.,time*.73);
+    vec3 w=origin+drift;
+    float start=394.;
+    float end=min(distance_m,9060.);
+    if(abs(ray.y)>.0001){
+        vec2 bound=(vec2(base-183.,top+143.)-origin.y)/ray.y;
+        start=max(start,min(bound.x,bound.y));
+        end=min(end,max(bound.x,bound.y));
+    }
+    if(end<start||opacity<.007||ray.y>.827)return vec4(0.);
+    int n=u.north.w>2.5?43:(u.north.w>1.5?29:15);
+    n=min(n,max(5,int((end-start)*.0106)));
+    float ds=(end-start)/float(n);
+    float t=start+ds*(.15+.7*jitter);
+    float trans=1.;
+    vec3 sum=vec3(0.);
+    float pale=pow(alignment,7.);
+    vec3 illumination=mix(vec3(.946,1.,1.064),vec3(1.,.817,.69),high);
+    for(int k=0;k<43;k++){
+        if(k>=n||trans<.021)break;
+        vec3 p=w+ray*t;
+        vec3 uv=p*vec3(.00028,.000893,.000279);
+        vec2 terrain=textureLod(vapour,uv,0.).rg;
+        float alt=p.y+353.*(terrain.x-.5);
+        float v=smoothstep(base-130.,base+63.,alt)*(1.-smoothstep(top-218.,top+112.,alt));
+        vec3 fine=p*vec3(.000992,.002613,.000928)+vec3(.267,-.512-.00032*time,.31);
+        vec2 tuft=textureLod(vapour,fine,0.).rg;
+        float liquid=.768*terrain.x+.232*tuft.x;
+        float reach=smoothstep(cut-.116,cut+.231,liquid)*v;
+        float alpha=1.-exp(-reach*(.000436+.00072*opacity)*ds);
+        float bounce=.417+.68*terrain.g+.272*tuft.g;
+        float fog=min(1.,u.air.w*t*.316);
+        vec3 dye=light*illumination*mix(bounce*1.078,1.,.51*fog);
+        float key=sf(u.sun.w+.111*thick+.197*high);
+        dye+=vec3(1.,.835,.639)*pale*key*(.052+.25*tuft.g)*high;
+        sum+=trans*alpha*dye;
+        trans*=1.-alpha;
+        t+=ds;
+    }
+    return vec4(sum,1.-trans)*smoothstep(392.,922.,distance_m)*(1.-smoothstep(.457,.827,ray.y));
+}
+#ifndef LOW
+// Four blocks around the pixel. A ridge in front of the sky takes nothing from the sky beside it.
+void clouds(ivec2 pixel,float z,out vec4 c,out vec4 v){
+    ivec2 lim=textureSize(billows,0)-1,far=textureSize(distance_buffer,0)-1;
+    vec2 at=vec2(pixel)*.5;
+    ivec2 a=ivec2(floor(at));
+    vec2 f=at-vec2(a);
+    c=vec4(0.);v=vec4(0.);
+    float total=0.;
+    for(int j=0;j<=1;j++)for(int i=0;i<=1;i++){
+        ivec2 q=min(a+ivec2(i,j),lim);
+        float w=(i==0?1.-f.x:f.x)*(j==0?1.-f.y:f.y);
+        float zq=linear(texelFetch(distance_buffer,min(q*2,far),0).r);
+        w=w/(1.+36.*abs(zq-z)/min(zq,z))+1e-5;
+        c+=w*texelFetch(billows,q,0);v+=w*texelFetch(shreds,q,0);
+        total+=w;
+    }
+    c/=total;v/=total;
+}
+#endif
+float rayLight(vec2 st,float jitter,float aim,float extent,float d){
+    if(aim<.862||u.sun.w<.001||u.forward.w>.31)return .0;
+    float f=dot(u.sun.xyz,u.forward.xyz);
+    if(f<.135)return 0.;
+    vec2 delta=vec2(dot(u.sun.xyz,u.east.xyz)/dot(u.east.xyz,u.east.xyz),
+                     -dot(u.sun.xyz,u.north.xyz)/dot(u.north.xyz,u.north.xyz))/f;
+    vec2 glow=.5+.5*delta;
+    vec2 shift=glow-st;
+    float moving=clamp(extent*.002,.0,1.);
+    float scatter=0.;
+    int samples=u.north.w>1.5?24:12;
+    float t=jitter/float(samples);
+    for(int s=0;s<24;s++){
+        if(s>=samples)break;
+        vec2 uv=st+shift*t;
+        if(min(uv.x,uv.y)<.0||max(uv.x,uv.y)>1.)break;
+        float z=linear(textureLod(distance_buffer,uv,0.).r);
+        float clear=smoothstep(416.,5200.,z);
+        scatter+=clear*(.14+1.53*t);
+        t+=1./float(samples);
+    }
+    float visibility=scatter/float(samples);
+    return u.sun.w*(visibility*visibility*.538+visibility*.116)*pow(aim,38.)*smoothstep(4.,54.,d);
+}
+void main(){
+#ifdef LOW
+    // Alternate between the four corners of the block, the temporal filter sees all of them.
+    ivec2 size=textureSize(distance_buffer,0);
+    ivec2 cell=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(cell,imageSize(billows))))return;
+    ivec2 pixel=min(cell*2,size-1);
+#else
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(scene);
+    if(any(greaterThanEqual(pixel,size)))return;
+#endif
+    vec2 st=(vec2(pixel)+.5)/vec2(size);
+    float raw=texelFetch(distance_buffer,pixel,0).r;
+    float z=linear(raw);
+#ifdef LOW
+    if(z<264.){imageStore(billows,cell,vec4(0.));imageStore(shreds,cell,vec4(0.));return;}
+    vec4 base=vec4(0.);
+#else
+    if(z<1.997)return;
+    vec4 base=imageLoad(scene,pixel);
+#endif
+    vec3 ray=u.forward.xyz+u.east.xyz*(2.*st.x-1.)+u.north.xyz*(1.-2.*st.y);
+    float d=z*length(ray);
+    ray=normalize(ray);
+    float aim=sf(dot(ray,u.sun.xyz));
+    float low=u.supply.y;
+    float over=u.supply.x;
+    float rain=u.supply.z;
+    float night=u.supply.w;
+    float thick=smoothstep(.0025,.012,u.air.w);
+    float jitter=fnoise(vec2(pixel)+vec2(13.461,-3.288)*mod(u.timing.x*203.,127.));
+    float scatter=pow(aim,8.);
+    float y=u.origin.y+ray.y*d;
+    float integrated=density(u.origin.y,y);
+    float column=max(.0,integrated-u.timing.w);
+    float mantle=smoothstep(220.,1320.,max(y,u.origin.y));
+    float highAir=1.-mantle*(.311*over+.092*rain+.264*night);
+    float optical=u.air.w*d*mix(column*highAir,1.-u.timing.w,thick);
+    optical*=1.+.282*mantle*(1.-over);
+    float visible=exp(-max(.0,optical));
+    float b=smoothstep(14.,412.,d);
+    vec3 shade=vec3(.238,.307,.435);
+    vec3 tint=u.air.rgb;
+    tint*=1.-.124*rain;
+    float amount=mix(.0,.48,over)*smoothstep(510.,2430.,d);
+    vec3 cold=mix(shade,vec3(.402,.444,.512),u.timing.z);
+    tint=mix(tint,cold*max(.016,luminance(tint)*2.628),amount*(1.-.8*thick));
+    tint=mix(tint,vec3(.187,.225,.304)*.89,low*b*.748);
+    tint*=1.-.219*mantle*over;
+    vec3 source=mix(vec3(1.,.917,.796),vec3(1.,.648,.388),low);
+    float morning=smoothstep(.787,.991,low);
+    tint=mix(tint,tint*vec3(.637,.731,.905),morning*.811);
+    float interval=mix(.093+.086*pow(aim,33.),.004+.119*pow(aim,357.),morning);
+    tint+=source*scatter*low*u.sun.w*interval;
+    bool sky=raw<.000000023;
+    vec3 col=base.rgb;
+    bool daylight=over>.178&&night<.713&&thick<.41;
+    if(!sky){
+        if(night>.938){
+            float winter=smoothstep(.1,.8,u.timing.z);
+            float light=smoothstep(.003,.128,luminance(col));
+            // Preserve a blue diffuse return in the darkest skylit surfaces.
+            float diffuse=(1.-light)*(.168+.832*smoothstep(2.4,11.,d));
+            float moon=.46+.54*pow(aim,4.);
+            col+=vec3(.0026,.0048,.0077)*diffuse*moon*(1.-.76*u.forward.w)*(1.-.48*winter);
+            tint=mix(tint,vec3(.011,.022,.038),.455);
+        }
+        col*=1.-.094*morning*b;
+        if(daylight&&u.sun.w>.29&&u.forward.w<.14&&d>3.){
+            vec3 p=u.origin.xyz+ray*d;
+            float m=sunShade(p)*u.sun.w*(1.-.47*low);
+            col*=mix(vec3(1.),vec3(.482,.547,.603),m*smoothstep(3.,7.,d));
+        }
+        col=mix(tint,col,visible);
+    }else{
+        float horizon=1.-smoothstep(-.044,.384,ray.y);
+        float match=sf((.15+.608*over-.62*rain)*horizon);
+        col=mix(col,tint,match*.811*(1.-pow(aim,93.)*u.sun.w));
+        col=mix(col,tint,thick*.999);
+        col*=1.-.203*night*night;
+        float storm_mask=smoothstep(.42,.89,over);
+        col*=1.-storm_mask*smoothstep(.069,.39,ray.y)*.474;
+        if(morning>.5){
+            col*=mix(vec3(1.),vec3(.538,.685,.883),smoothstep(.084,.233,ray.y));
+        }
+    }
+#ifdef LOW
+    vec4 c=vec4(0.),v=vec4(0.);
+    if(daylight&&d>267.)c=cells(u.origin.xyz,ray,sky?17800.:d,jitter,aim,tint);
+    if(d>396.&&over>.0875&&thick<.65){
+        float pale=1.-.879*night;
+        float level=mix(.367,.151,rain)*pale;
+        vec3 light=mix(tint,vec3(level),.337);
+        light*=1.+.281*u.timing.z;
+        v=wisps(u.origin.xyz,ray,d,jitter,aim,light);
+    }
+    imageStore(billows,cell,c);
+    imageStore(shreds,cell,v);
+    return;
+#else
+    if(d>267.&&(daylight||over>.0875&&thick<.65)){
+        vec4 c,v;
+        clouds(pixel,z,c,v);
+        float weight=mix(1.,.388,smoothstep(.36,.86,over));
+        col=col*(1.-c.a*weight)+c.rgb*weight;
+        col=col*(1.-v.a)+v.rgb;
+    }
+    if(d>5.){
+        float shine=rayLight(st,jitter,aim,d,d);
+        col+=source*shine*(.168+.823*low)*(1.-.835*morning);
+    }
+    imageStore(scene,pixel,vec4(max(vec3(.0),col),base.a));
+#endif
+}

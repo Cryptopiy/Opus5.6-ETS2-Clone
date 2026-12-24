@@ -1,0 +1,72 @@
+#version 450
+// Exposure of one film frame. Follows the velocity of every surface over the time the shutter
+// is open. The cab and the followed truck stand still in the frame and stay sharp.
+layout(local_size_x=8,local_size_y=8,local_size_z=1) in;
+layout(set=0,binding=0) uniform sampler2D plate;
+layout(set=0,binding=1) uniform sampler2D depths;
+layout(set=0,binding=2) uniform sampler2D motion;
+layout(rgba16f,set=0,binding=3) uniform restrict writeonly image2D target;
+layout(push_constant,std430) uniform Lens{
+    vec4 eye;    // position, near
+    vec4 right;  // half width at unit depth, far
+    vec4 up;     // half height at unit depth, exposure in frames
+    vec4 ahead;  // unit axis, pass (0 expose, 1 return, 2 show the vectors)
+    vec4 eye0;   // the same camera one frame ago, longest streak in heights
+    vec4 right0; // unit axis times the focal length
+    vec4 up0;
+    vec4 ahead0;
+}lens;
+float range(vec2 uv){
+    float z=textureLod(depths,uv,0.).r;
+    return lens.eye.w*lens.right.w/(lens.eye.w+z*(lens.right.w-lens.eye.w));
+}
+vec2 streak(vec2 uv,float d){
+    vec2 v=textureLod(motion,uv,0.).xy;
+    // How this point would move if it stood still in the world.
+    vec2 ndc=vec2(uv.x*2.-1.,1.-uv.y*2.);
+    vec3 p=lens.eye.xyz+d*(lens.ahead.xyz+lens.right.xyz*ndc.x+lens.up.xyz*ndc.y)-lens.eye0.xyz;
+    float w=max(.02,dot(p,lens.ahead0.xyz));
+    vec2 q=vec2(dot(p,lens.right0.xyz),dot(p,lens.up0.xyz))/w;
+    vec2 still=vec2(q.x*.5+.5,.5-q.y*.5)-uv;
+    // Nothing wrote a vector on the sky and the far hills. A plant that has just been given the
+    // place of another one in its batch carries the distance between the two. Nothing on this
+    // road covers more than ninety metres in a second.
+    if(v.x<=-.98&&v.y<=-.98)return still;
+    vec3 across=lens.up.xyz*2.*d;
+    float own=length((v-still)*vec2(length(lens.right.xyz)/length(lens.up.xyz),1.))*length(across);
+    return own>max(1.2,.9/max(lens.up.w,.05))?still:v;
+}
+void main(){
+    ivec2 cell=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=imageSize(target);
+    if(cell.x>=size.x||cell.y>=size.y)return;
+    vec2 uv=(vec2(cell)+.5)/vec2(size);
+    vec4 here=textureLod(plate,uv,0.);
+    if(lens.ahead.w>.5&&lens.ahead.w<1.5){imageStore(target,cell,here);return;}
+    float d=range(uv);
+    // The cab trembles by a pixel or two. The dials must stay legible.
+    vec2 v=streak(uv,d)*lens.up.w*(d<2.3?.28:1.);
+    float aspect=float(size.x)/float(size.y);
+    float len=length(v*vec2(aspect,1.));
+    v*=min(1.,lens.eye0.w/max(len,1e-6));
+    len=min(len,lens.eye0.w)*float(size.y);
+    if(lens.ahead.w>1.5){imageStore(target,cell,vec4(abs(v)*24.,len>.75?.4:0.,1.));return;}
+    if(len<.75||any(isnan(v))){imageStore(target,cell,here);return;}
+    int n=int(clamp(len*.5,4.,13.));
+    float grain=fract(52.9829189*fract(dot(vec2(cell),vec2(.06711056,.00583715))));
+    vec3 sum=vec3(0.);float total=0.;
+    for(int i=0;i<n;i++){
+        vec2 at=uv+v*((float(i)+grain)/float(n)-.5);
+        if(any(lessThan(at,vec2(.001)))||any(greaterThan(at,vec2(.999))))continue;
+        float z=range(at);
+        float weight=1.;
+        if(z<d*.86){
+            // A nearer surface may only smear over this one when it moves as well.
+            vec2 u=streak(at,z)*lens.up.w;
+            weight=smoothstep(.22,.7,length(u)/max(length(v),1e-6));
+        }
+        vec3 c=min(textureLod(plate,at,0.).rgb,vec3(24.));
+        sum+=c*weight;total+=weight;
+    }
+    imageStore(target,cell,vec4(total>.4?sum/total:here.rgb,here.a));
+}

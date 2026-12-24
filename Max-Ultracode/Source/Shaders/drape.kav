@@ -1,0 +1,44 @@
+#version 450
+// Lays a detailed mesh over a net of points: the curtains of the semitrailer with their straps and
+// the cracked windscreen. Drive/Fabric.cs moves the points.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) restrict buffer Skin{uint skin[];};
+layout(set=0,binding=1,std430) restrict readonly buffer Weave{uint bind[];};
+layout(set=0,binding=2,std430) restrict readonly buffer Net{vec4 net[];};   // place and normal by turns
+layout(set=0,binding=3,std430) restrict buffer Extra{uint extra[];};
+layout(push_constant,std430) uniform Job{uint count,normals,step,more,moreStep,a,b,c;}job;
+vec3 unoct(uint w){
+    vec2 f=vec2(w&65535u,w>>16)/65535.*2.-1.;vec3 n=vec3(f,1.-abs(f.x)-abs(f.y));
+    float t=max(-n.z,0.);n.x+=n.x>=0.?-t:t;n.y+=n.y>=0.?-t:t;return normalize(n);
+}
+uint oct(vec3 n){
+    n/=abs(n.x)+abs(n.y)+abs(n.z);
+    if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x>=0.?1.:-1.,n.y>=0.?1.:-1.);
+    uvec2 u=uvec2(clamp(n.xy*.5+.5,0.,1.)*65535.);return u.x|u.y<<16;
+}
+void main(){
+    uint i=gl_GlobalInvocationID.x;
+    if(i>=job.count)return;
+    uint r=i*8u;
+    uint a=bind[r]&65535u,b=bind[r]>>16,c=bind[r+1u]&65535u,d=bind[r+1u]>>16;
+    vec2 w=unpackHalf2x16(bind[r+2u]);
+    vec3 A=net[2u*a].xyz,B=net[2u*b].xyz,C=net[2u*c].xyz,D=net[2u*d].xyz;
+    vec3 p=mix(mix(A,B,w.x),mix(C,D,w.x),w.y);
+    vec3 n=mix(mix(net[2u*a+1u].xyz,net[2u*b+1u].xyz,w.x),mix(net[2u*c+1u].xyz,net[2u*d+1u].xyz,w.x),w.y);
+    float l=length(n);n=l>1e-6?n/l:vec3(0,1,0);
+    vec3 u=mix(B-A,D-C,w.y),v=mix(C-A,D-B,w.x);
+    u-=n*dot(u,n);u/=max(1e-6,length(u));
+    vec3 t=cross(n,u);if(dot(t,v)<0.)t=-t;
+    vec2 local=unpackHalf2x16(bind[r+4u]);
+    p+=n*uintBitsToFloat(bind[r+3u])+u*local.x+t*local.y;
+    vec3 m=unoct(bind[r+5u]);m=normalize(u*m.x+t*m.y+n*m.z);
+    if(any(isnan(p)))p=A;
+    uint k=i*3u;
+    skin[k]=floatBitsToUint(p.x);skin[k+1u]=floatBitsToUint(p.y);skin[k+2u]=floatBitsToUint(p.z);
+    skin[job.normals+i*job.step]=oct(m);
+    // How far the tear line has opened at this place, for the frayed rim.
+    if(job.moreStep>0u){
+        float open=mix(mix(net[2u*a].w,net[2u*b].w,w.x),mix(net[2u*c].w,net[2u*d].w,w.x),w.y);
+        extra[job.more+i*job.moreStep+3u]=floatBitsToUint(open*uintBitsToFloat(bind[r+6u]));
+    }
+}
