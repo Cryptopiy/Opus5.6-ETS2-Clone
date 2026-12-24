@@ -1,0 +1,63 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="North Relay"
+config/version="2.0"
+run/main_scene="res://main.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="NorthRelay_NR63_Ridge"
+config/features=PackedStringArray("4.5", "Forward Plus")
+
+[debug]
+
+gdscript/warnings/inference_on_variant=0
+
+[display]
+
+window/vsync/vsync_mode=1
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[shader_globals]
+
+sun_dir={
+"type": "vec3",
+"value": Vector3(0, 1, 0)
+}
+
+zero_z={
+"type": "float",
+"value": 0.0
+}
+
+beat={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+
+eye_pos={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+
+[rendering]
+
+textures/default_filters/anisotropic_filtering_level=4
+anti_aliasing/quality/use_taa=true
+lights_and_shadows/directional_shadow/size=8192
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+lights_and_shadows/positional_shadow/atlas_size=2048
+reflections/reflection_atlas/reflection_size=256
+reflections/sky_reflections/ggx_samples=16
