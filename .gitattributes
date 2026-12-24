@@ -1,3 +1,21 @@
 * text=auto eol=lf
 *.jpg binary
 *.url text eol=crlf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.hdr binary
+*.svg binary
+*.glb binary
+*.bin binary
+*.dat binary
+*.lfb binary
+*.kav binary
+*.blend binary
+*.ttf binary
+*.wav binary
+*.ogg binary
+*.res binary
+*.dll binary
+*.so binary
